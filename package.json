@@ -9,6 +9,7 @@
     "seed": "npm run seed --prefix server",
     "lint": "npm run lint --prefix server && npm run lint --prefix client",
     "test": "npm test --prefix server && npm test --prefix client",
-    "check": "npm run lint && npm test && npm run build"
+    "check": "npm run lint && npm test && npm run build",
+    "install:build": "npm install --prefix server && npm install --prefix client --include=dev"
   }
 }
