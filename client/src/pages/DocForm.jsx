@@ -1,0 +1,117 @@
+import { useEffect, useMemo, useState } from 'react'
+import { Navigate, useNavigate, useParams } from 'react-router-dom'
+import { api } from '../api'
+import { useAuth } from '../auth'
+import PartyForm from '../components/PartyForm'
+import { DOCS, GST_RATES, STATES, UNITS, computeTotals, inr, today } from '../util'
+
+const parseDs = (c) => { try { return JSON.parse(c.doc_settings || '{}') } catch { return {} } }
+const blank = () => ({ item_id: '', name: '', hsn: '', unit: 'NOS', qty: 1, rate: '', discount_pct: 0, gst_rate: 18 })
+const plus = (days) => new Date(Date.now() + days * 864e5).toISOString().slice(0, 10)
+
+export default function DocForm() {
+  const { type, id } = useParams()
+  const cfg = DOCS[type]
+  const nav = useNavigate()
+  const { me } = useAuth()
+  const [parties, setParties] = useState([]), [items, setItems] = useState([]), [addParty, setAddParty] = useState(false)
+  const [f, setF] = useState({ party_id: '', date: today(), due_date: cfg?.payable ? plus(Number(parseDs(me.company)[type]?.due_days) || (parseDs(me.company)[type]?.due_days === 0 ? 0 : 15)) : '', number: '', place_of_supply: '', notes: '', terms: parseDs(me.company)[type]?.terms || me.company.terms || '' })
+  const [lines, setLines] = useState([blank()])
+  const [err, setErr] = useState(''), [busy, setBusy] = useState(false), [ready, setReady] = useState(!id)
+
+  useEffect(() => {
+    if (!cfg) return
+    api.get(`/parties?type=${cfg.party}`).then(setParties)
+    api.get('/items').then(setItems)
+  }, [cfg])
+  useEffect(() => {
+    if (!id) return
+    api.get(`/documents/${id}`).then((d) => {
+      setF({ party_id: d.party_id || '', date: d.date, due_date: d.due_date || '', number: d.number, place_of_supply: d.place_of_supply, notes: d.notes, terms: d.terms })
+      setLines(d.items.map((l) => ({ ...l, item_id: l.item_id || '' }))); setReady(true)
+    }).catch((e) => setErr(e.message))
+  }, [id])
+
+  const party = parties.find((p) => p.id === Number(f.party_id))
+  const pos = f.place_of_supply || party?.state || me.company.state
+  const taxed = !me.company.gst_scheme || me.company.gst_scheme === 'gst'
+  const t = useMemo(() => computeTotals(taxed ? lines : lines.map((l) => ({ ...l, gst_rate: 0 })), me.company.state, pos), [lines, me.company.state, pos, taxed])
+
+  if (!cfg) return <Navigate to="/app" replace />
+  const setLine = (i, patch) => setLines(lines.map((l, k) => (k === i ? { ...l, ...patch } : l)))
+  const pick = (i, itemId) => {
+    const it = items.find((x) => x.id === Number(itemId))
+    if (!it) return setLine(i, { item_id: '' })
+    setLine(i, { item_id: it.id, name: it.name, hsn: it.hsn, unit: it.unit, gst_rate: it.gst_rate, rate: cfg.side === 'purchase' ? it.purchase_price : it.sale_price })
+  }
+  const stockWarn = (l) => {
+    const it = items.find((x) => x.id === Number(l.item_id))
+    return cfg.side === 'sales' && ['invoice', 'challan'].includes(type) && it?.track_stock && Number(l.qty) > it.stock && !id
+  }
+  const save = async (e) => {
+    e.preventDefault(); setErr(''); setBusy(true)
+    try {
+      const body = { ...f, type, party_id: f.party_id || null, due_date: f.due_date || null, place_of_supply: pos, items: lines.map((l) => ({ ...l, item_id: l.item_id || null })) }
+      const d = id ? await api.put(`/documents/${id}`, body) : await api.post('/documents', body)
+      nav(`/app/d/${type}/${d.id}`)
+    } catch (x) { setErr(x.message); setBusy(false); window.scrollTo(0, 0) }
+  }
+  if (!ready) return <div className="empty">Loading…</div>
+  const partyLabel = cfg.party === 'vendor' ? 'Vendor' : 'Customer'
+  return (
+    <form onSubmit={save}>
+      <div className="pagehead"><h1>{id ? 'Edit' : 'New'} {cfg.label.toLowerCase()}</h1>
+        <div className="row"><button type="button" className="btn" onClick={() => nav(-1)}>Cancel</button><button className="btn primary" disabled={busy}>{busy ? 'Saving…' : 'Save ' + cfg.label.toLowerCase()}</button></div></div>
+      {err && <div className="alert err">{err}</div>}
+      {!me.company.state && <div className="alert info">Tip: set your business state in Settings so CGST/SGST vs IGST is chosen correctly.</div>}
+      <div className="card mb">
+        <div className="grid g4">
+          <div style={{ gridColumn: 'span 2' }}><label className="f">{partyLabel}</label>
+            <div className="row"><select value={f.party_id} onChange={(e) => setF({ ...f, party_id: e.target.value, place_of_supply: '' })}>
+              <option value="">— Walk-in / cash —</option>{parties.map((p) => <option key={p.id} value={p.id}>{p.name}{p.gstin ? ` (${p.gstin})` : ''}</option>)}</select>
+              <button type="button" className="btn" onClick={() => setAddParty(true)}>+ New</button></div></div>
+          <div><label className="f">Date</label><input type="date" required value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} /></div>
+          {cfg.payable ? <div><label className="f">Due date</label><input type="date" value={f.due_date || ''} onChange={(e) => setF({ ...f, due_date: e.target.value })} /></div> : <div />}
+          <div><label className="f">{cfg.label} number</label><input placeholder="Auto-generated" value={f.number} onChange={(e) => setF({ ...f, number: e.target.value })} /></div>
+          <div style={{ gridColumn: 'span 2' }}><label className="f">Place of supply</label>
+            <select value={pos || ''} onChange={(e) => setF({ ...f, place_of_supply: e.target.value })}><option value="">Select state</option>{STATES.map((s) => <option key={s}>{s}</option>)}</select></div>
+          <div style={{ gridColumn: 'span 2', alignSelf: 'end' }}>{taxed ? <span className={'badge ' + (t.intra ? 'paid' : 'sent')}>{t.intra ? 'Intra-state: CGST + SGST' : 'Inter-state: IGST'}</span> : <span className="badge">No GST charged ({me.company.gst_scheme === 'composition' ? 'composition' : 'non-GST'})</span>}</div>
+        </div>
+      </div>
+
+      <div className="card tbl mb" style={{ padding: 14 }}>
+        <table className="lines"><thead><tr><th style={{ minWidth: 150 }}>Item</th><th style={{ minWidth: 160 }}>Name / description</th><th>HSN/SAC</th><th className="num">Qty</th><th>Unit</th><th className="num">Rate ₹</th><th className="num">Disc %</th><th className="gst">GST %</th><th className="right">Amount</th><th /></tr></thead>
+          <tbody>{lines.map((l, i) => (
+            <tr key={i}>
+              <td><select value={l.item_id} onChange={(e) => pick(i, e.target.value)}><option value="">Custom</option>{items.map((it) => <option key={it.id} value={it.id}>{it.name}</option>)}</select></td>
+              <td><input required value={l.name} onChange={(e) => setLine(i, { name: e.target.value })} placeholder="Item name" />{stockWarn(l) && <div className="small" style={{ color: 'var(--warn)' }}>Only {items.find((x) => x.id === Number(l.item_id)).stock} in stock</div>}</td>
+              <td><input style={{ width: 86 }} value={l.hsn} onChange={(e) => setLine(i, { hsn: e.target.value })} /></td>
+              <td><input className="num" type="number" min="0" step="any" required value={l.qty} onChange={(e) => setLine(i, { qty: e.target.value })} /></td>
+              <td><select className="unit" value={l.unit} onChange={(e) => setLine(i, { unit: e.target.value })}>{[...new Set([...UNITS, l.unit])].map((u) => <option key={u}>{u}</option>)}</select></td>
+              <td><input className="num" type="number" min="0" step="any" required value={l.rate} onChange={(e) => setLine(i, { rate: e.target.value })} /></td>
+              <td><input className="num" style={{ width: 70 }} type="number" min="0" max="100" step="any" value={l.discount_pct} onChange={(e) => setLine(i, { discount_pct: e.target.value })} /></td>
+              <td><select className="gst" disabled={!taxed} value={taxed ? l.gst_rate : 0} onChange={(e) => setLine(i, { gst_rate: e.target.value })}>{[...new Set([...GST_RATES, Number(l.gst_rate)])].map((r) => <option key={r} value={r}>{r}%</option>)}</select></td>
+              <td className="right nowrap"><b>{inr(t.lines[i].total)}</b></td>
+              <td><button type="button" className="btn sm ghost danger" aria-label="Remove line" disabled={lines.length === 1} onClick={() => setLines(lines.filter((_, k) => k !== i))}>✕</button></td>
+            </tr>))}</tbody></table>
+        <button type="button" className="btn sm" style={{ margin: '8px 4px' }} onClick={() => setLines([...lines, blank()])}>+ Add line</button>
+      </div>
+
+      <div className="grid g2">
+        <div className="card">
+          <label className="f">Notes</label><textarea rows="2" value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} />
+          <label className="f" style={{ marginTop: 10 }}>Terms &amp; conditions</label><textarea rows="3" value={f.terms} onChange={(e) => setF({ ...f, terms: e.target.value })} />
+        </div>
+        <div className="card totals" style={{ width: 'auto' }}>
+          <div><span>Subtotal</span><span>{inr(t.subtotal)}</span></div>
+          {t.discount_total > 0 && <div><span>Discount</span><span>− {inr(t.discount_total)}</span></div>}
+          <div><span>Taxable value</span><span>{inr(t.taxable)}</span></div>
+          {!taxed ? null : t.intra ? <><div><span>CGST</span><span>{inr(t.cgst)}</span></div><div><span>SGST</span><span>{inr(t.sgst)}</span></div></> : <div><span>IGST</span><span>{inr(t.igst)}</span></div>}
+          {t.round_off !== 0 && <div><span>Round off</span><span>{inr(t.round_off)}</span></div>}
+          <div className="grand"><span>Total</span><span>{inr(t.total)}</span></div>
+        </div>
+      </div>
+      {addParty && <PartyForm type={cfg.party} onClose={() => setAddParty(false)} onSaved={(p) => { setParties([...parties, p]); setF({ ...f, party_id: p.id, place_of_supply: '' }); setAddParty(false) }} />}
+    </form>
+  )
+}

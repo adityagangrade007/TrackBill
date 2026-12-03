@@ -1,0 +1,48 @@
+import { useCallback, useEffect, useState } from 'react'
+import { api } from '../api'
+import Modal from '../components/Modal'
+import { PAY_MODES, fmtDate, inr, today } from '../util'
+
+const CATS = ['Rent', 'Salary', 'Electricity', 'Transport', 'Office supplies', 'Marketing', 'Repairs', 'Travel', 'Professional fees', 'General']
+
+export default function Expenses() {
+  const [rows, setRows] = useState(null), [f, setF] = useState(null), [err, setErr] = useState('')
+  const load = useCallback(() => api.get('/expenses').then(setRows).catch((e) => setErr(e.message)), [])
+  useEffect(() => { load() }, [load])
+  const save = async (e) => {
+    e.preventDefault(); setErr('')
+    try { await api.post('/expenses', f); setF(null); load() } catch (x) { setErr(x.message) }
+  }
+  const total = (rows || []).reduce((s, r) => s + r.amount, 0)
+  const byCat = Object.entries((rows || []).reduce((m, r) => ({ ...m, [r.category]: (m[r.category] || 0) + r.amount }), {})).sort((a, b) => b[1] - a[1])
+  return (
+    <>
+      <div className="pagehead"><h1>Expenses</h1><button className="btn primary" onClick={() => setF({ date: today(), category: 'General', payee: '', amount: '', gst_amount: '', mode: 'Cash', notes: '' })}>+ Add expense</button></div>
+      {err && !f && <div className="alert err">{err}</div>}
+      <div className="grid g4 mb">
+        <div className="card stat"><span className="l">Total expenses</span><span className="v">{inr(total)}</span></div>
+        {byCat.slice(0, 3).map(([c, v]) => <div className="card stat" key={c}><span className="l">{c}</span><span className="v">{inr(v)}</span></div>)}
+      </div>
+      <div className="card tbl">
+        {!rows ? <div className="empty">Loading…</div> : rows.length === 0 ? <div className="empty"><b>No expenses recorded</b>Track rent, salaries, travel and other business costs.</div> : (
+          <table><thead><tr><th>Date</th><th>Category</th><th>Payee</th><th>Mode</th><th className="right">GST incl.</th><th className="right">Amount</th><th /></tr></thead>
+            <tbody>{rows.map((r) => <tr key={r.id}><td>{fmtDate(r.date)}</td><td>{r.category}<div className="small muted">{r.notes}</div></td><td>{r.payee || '—'}</td><td>{r.mode}</td><td className="right">{r.gst_amount ? inr(r.gst_amount) : '—'}</td><td className="right"><b>{inr(r.amount)}</b></td>
+              <td className="right"><button className="btn sm danger" onClick={async () => { if (confirm('Delete this expense?')) { await api.del(`/expenses/${r.id}`); load() } }}>Delete</button></td></tr>)}</tbody></table>)}
+      </div>
+      {f && (
+        <Modal title="Add expense" onClose={() => setF(null)}>
+          <form className="grid g2" onSubmit={save}>
+            {err && <div className="alert err" style={{ gridColumn: '1/-1' }}>{err}</div>}
+            <div><label className="f">Date</label><input type="date" required value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} /></div>
+            <div><label className="f">Category</label><select value={f.category} onChange={(e) => setF({ ...f, category: e.target.value })}>{CATS.map((c) => <option key={c}>{c}</option>)}</select></div>
+            <div><label className="f">Total amount (₹)</label><input type="number" min="0.01" step="0.01" required autoFocus value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} /></div>
+            <div><label className="f">of which GST (₹)</label><input type="number" min="0" step="0.01" value={f.gst_amount} onChange={(e) => setF({ ...f, gst_amount: e.target.value })} /></div>
+            <div><label className="f">Paid to</label><input value={f.payee} onChange={(e) => setF({ ...f, payee: e.target.value })} /></div>
+            <div><label className="f">Mode</label><select value={f.mode} onChange={(e) => setF({ ...f, mode: e.target.value })}>{PAY_MODES.map((m) => <option key={m}>{m}</option>)}</select></div>
+            <div style={{ gridColumn: '1/-1' }}><label className="f">Notes</label><input value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} /></div>
+            <div className="row" style={{ gridColumn: '1/-1', justifyContent: 'flex-end' }}><button type="button" className="btn" onClick={() => setF(null)}>Cancel</button><button className="btn primary">Save expense</button></div>
+          </form>
+        </Modal>)}
+    </>
+  )
+}

@@ -1,0 +1,50 @@
+import { amountInWords, fmtDate, inr } from '../util'
+
+export default function Paper({ d, cfg, co, balance }) {
+  const taxed = d.cgst + d.sgst + d.igst > 0 || d.items.some((l) => l.tax > 0)
+  return (
+      <div className="paper">
+        <div className="row between" style={{ alignItems: 'flex-start' }}>
+          <div>{co.logo && <img src={co.logo} alt={co.name} style={{ height: 52, maxWidth: 180, objectFit: 'contain', display: 'block', marginBottom: 10 }} />}
+            <h2>{(d.type === 'invoice' && co.gst_scheme === 'composition' ? 'Bill of Supply' : d.type === 'invoice' && co.gst_scheme === 'nongst' ? 'Invoice' : cfg.title).toUpperCase()}</h2>
+            <div style={{ marginTop: 10 }}><b style={{ fontSize: 17 }}>{co.name}</b>
+              <div className="small muted">{[co.address, co.city, co.state, co.pincode].filter(Boolean).join(', ')}</div>
+              {co.gstin && <div className="small">GSTIN: <b>{co.gstin}</b></div>}
+              <div className="small muted">{[co.phone, co.email].filter(Boolean).join(' · ')}</div></div></div>
+          <div className="right">
+            {cfg.payable && <span className={'tag ' + d.status}>{d.status.toUpperCase()}</span>}
+            <dl className="kv" style={{ marginTop: 12, textAlign: 'left' }}><dt>Number</dt><dd>{d.number}</dd><dt>Date</dt><dd>{fmtDate(d.date)}</dd>{d.due_date && <><dt>Due</dt><dd>{fmtDate(d.due_date)}</dd></>}</dl></div>
+        </div>
+        <hr style={{ border: 0, borderTop: '1px solid var(--line)', margin: '22px 0' }} />
+        <div className="grid g2 mb">
+          <div><div className="muted small">{cfg.party === 'vendor' ? 'VENDOR' : 'BILL TO'}</div><b style={{ fontSize: 16 }}>{d.party_name || 'Cash / Walk-in'}</b>
+            <div className="small muted">{d.party_address}</div>{d.party_gstin && <div className="small">GSTIN: {d.party_gstin}</div>}</div>
+          <div><div className="muted small">PLACE OF SUPPLY</div><b>{d.place_of_supply || '—'}</b></div>
+        </div>
+        <div style={{ overflow: 'auto' }}>
+          <table><thead><tr><th>#</th><th>Item</th><th>HSN/SAC</th><th className="right">Qty</th><th className="right">Rate</th><th className="right">Disc</th><th className="right">Taxable</th>{taxed && <th className="right">GST</th>}<th className="right">Amount</th></tr></thead>
+            <tbody>{d.items.map((l, i) => (
+              <tr key={l.id}><td>{i + 1}</td><td>{l.name}</td><td>{l.hsn}</td><td className="right">{l.qty} {l.unit}</td><td className="right">{inr(l.rate)}</td><td className="right">{l.discount_pct ? l.discount_pct + '%' : '—'}</td>
+                <td className="right">{inr(l.taxable)}</td>{taxed && <td className="right">{inr(l.tax)}<div className="small muted">{l.gst_rate}%</div></td>}<td className="right">{inr(l.total)}</td></tr>))}</tbody></table></div>
+        <div className="grid g2 mt">
+          <div>
+            <div className="small muted">AMOUNT IN WORDS</div><b className="small">{amountInWords(d.total)}</b>
+            {co.bank_details && <div style={{ marginTop: 14 }}><div className="small muted">BANK DETAILS</div><div className="small" style={{ whiteSpace: 'pre-line' }}>{co.bank_details}</div></div>}
+            {d.irn && <div style={{ marginTop: 14 }}><div className="small muted">IRN (demo)</div><code style={{ fontSize: 11, wordBreak: 'break-all' }}>{d.irn}</code></div>}
+            {d.eway_no && <div style={{ marginTop: 8 }}><div className="small muted">E-WAY BILL NO. (demo)</div><b>{d.eway_no}</b></div>}
+          </div>
+          <div className="totals" style={{ width: '100%' }}>
+            <div><span>Subtotal</span><span>{inr(d.subtotal)}</span></div>
+            {d.discount_total > 0 && <div><span>Discount</span><span>− {inr(d.discount_total)}</span></div>}
+            <div><span>Taxable value</span><span>{inr(d.taxable)}</span></div>
+            {d.cgst + d.sgst + d.igst === 0 ? null : d.igst > 0 ? <div><span>IGST</span><span>{inr(d.igst)}</span></div> : <><div><span>CGST</span><span>{inr(d.cgst)}</span></div><div><span>SGST</span><span>{inr(d.sgst)}</span></div></>}
+            {d.round_off !== 0 && <div><span>Round off</span><span>{inr(d.round_off)}</span></div>}
+            <div className="grand"><span>Total</span><span>{inr(d.total)}</span></div>
+            {cfg.payable && <><div><span>Paid</span><span>{inr(d.paid)}</span></div><div><b>Balance due</b><b>{inr(balance)}</b></div></>}
+          </div>
+        </div>
+        {(d.notes || d.terms) && <div className="small muted" style={{ marginTop: 22 }}>{d.notes && <p style={{ margin: '0 0 8px' }}><b>Notes:</b> {d.notes}</p>}{d.terms && <p style={{ margin: 0, whiteSpace: 'pre-line' }}><b>Terms:</b> {d.terms}</p>}</div>}
+        <div className="right small muted" style={{ marginTop: 40 }}>For <b>{co.name}</b><br /><br />Authorised signatory</div>
+      </div>
+  )
+}

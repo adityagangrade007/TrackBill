@@ -1,0 +1,55 @@
+import { useState } from 'react'
+import { NavLink, Outlet, useNavigate, useLocation } from 'react-router-dom'
+import { useAuth } from '../auth'
+import Logo from './Logo'
+import GstSetup from './GstSetup'
+import { DOCS } from '../util'
+
+const ICON = { invoice: '🧾', quotation: '📝', proforma: '📄', challan: '🚚', credit_note: '↩️', purchase_order: '🛒', purchase_bill: '📥', debit_note: '↪️' }
+const Item = ({ to, children, end }) => <NavLink to={to} end={end}>{children}</NavLink>
+
+export default function Layout() {
+  const { me, logout } = useAuth()
+  const nav = useNavigate()
+  const [open, setOpen] = useState(false)
+  useLocation()
+  const role = me?.user.role
+  if (!me) return <div className="empty">Loading…</div>
+  const docLinks = (side) => Object.entries(DOCS).filter(([, d]) => d.side === side).map(([k, d]) => <Item key={k} to={`/app/d/${k}`}>{ICON[k]} {d.plural}</Item>)
+  return (
+    <div className="shell" onClick={() => open && setOpen(false)}>
+      <aside className={'side' + (open ? ' open' : '')}>
+        <div className="logo"><Logo /> TrackBill</div>
+        <Item to="/app" end>📊 Dashboard</Item>
+        <h6>Sales</h6>
+        <Item to="/app/customers">👥 Customers</Item>
+        {docLinks('sales')}
+        <h6>Purchases</h6>
+        <Item to="/app/vendors">🏭 Vendors</Item>
+        {docLinks('purchase')}
+        <h6>Stock &amp; money</h6>
+        <Item to="/app/items">📦 Items &amp; inventory</Item>
+        {role !== 'staff' && <Item to="/app/expenses">🧾 Expenses</Item>}
+        <Item to="/app/payments">💰 Payments</Item>
+        {role !== 'staff' && <Item to="/app/reports">📈 Reports</Item>}
+        <h6>Account</h6>
+        <Item to="/app/settings">⚙️ Settings</Item>
+      </aside>
+      <div className="main">
+        <header className="top noprint">
+          <div className="row">
+            <button className="btn sm burger" onClick={(e) => { e.stopPropagation(); setOpen(!open) }} aria-label="Menu">☰</button>
+            <strong>{me.company.name || 'Your business'}</strong>
+          </div>
+          <div className="row">
+            {role !== 'accountant' && <button className="btn primary sm hide-sm" onClick={() => nav('/app/d/invoice/new')}>+ New invoice</button>}
+            <span className="muted small hide-sm">{me.user.name} · <b style={{ textTransform: 'capitalize' }}>{role}</b></span>
+            <button className="btn sm" onClick={() => { logout(); nav('/') }}>Log out</button>
+          </div>
+        </header>
+        <div className="content"><Outlet /></div>
+        {!me.company.gst_scheme && (role === 'owner' || role === 'admin') && <GstSetup />}
+      </div>
+    </div>
+  )
+}
