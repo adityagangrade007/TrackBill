@@ -70,6 +70,7 @@ app.post('/api/auth/login', wrap((req) => {
   const u = db.prepare('SELECT * FROM users WHERE email=?').get(String(email || '').toLowerCase());
   if (!u || !bcrypt.compareSync(String(password || ''), u.password_hash)) { recordFailure(key); throw bad('Invalid email or password', 401); }
   failures.delete(key);
+  if (u.disabled) throw bad('This account is suspended. Please contact support.', 403);
   return { token: sign(u), user: publicUser(u) };
 }));
 
@@ -100,15 +101,16 @@ const auth = (req, res, next) => {
     const t = (req.headers.authorization || '').replace('Bearer ', '');
     const u = db.prepare('SELECT * FROM users WHERE id=?').get(jwt.verify(t, SECRET).id);
     if (!u) throw new Error();
-    req.userId = u.id; req.role = u.owner_id ? u.role : 'owner'; req.uid = u.owner_id || u.id;
+    req.userId = u.id; req.role = u.owner_id ? u.role : 'owner'; req.uid = u.owner_id || u.id; req.superadmin = !!u.is_superadmin; req.suspended = !!u.disabled;
   } catch { return res.status(401).json({ error: 'Please log in' }); }
+  if (req.suspended) return res.status(403).json({ error: 'This account is suspended. Please contact support.' });
   if (!allowed(req.role, req.method, req.path)) return res.status(403).json({ error: 'Your role does not allow this action' });
   next();
 };
 app.use('/api', auth);
 
 app.get('/api/me', wrap((req) => ({
-  user: { ...publicUser(db.prepare('SELECT * FROM users WHERE id=?').get(req.userId)), role: req.role },
+  user: { ...publicUser(db.prepare('SELECT * FROM users WHERE id=?').get(req.userId)), role: req.role, superadmin: req.superadmin },
   company: db.prepare('SELECT * FROM companies WHERE user_id=?').get(req.uid),
 })));
 
@@ -143,6 +145,74 @@ app.post('/api/account/password', wrap((req) => {
   if (!bcrypt.compareSync(req.body.current || '', u.password_hash)) throw bad('Current password is incorrect');
   if (String(req.body.next || '').length < 6) throw bad('New password must be at least 6 characters');
   db.prepare('UPDATE users SET password_hash=? WHERE id=?').run(bcrypt.hashSync(req.body.next, 10), req.userId);
+  return { ok: true };
+}));
+
+// ---------- platform super admin ----------
+// Created at startup from SUPERADMIN_EMAIL / SUPERADMIN_PASSWORD (never from the public signup).
+export function ensureSuperAdmin() {
+  const email = String(process.env.SUPERADMIN_EMAIL || '').trim().toLowerCase();
+  const password = process.env.SUPERADMIN_PASSWORD || '';
+  if (!email || !password) return;
+  if (password.length < 8) { console.warn('SUPERADMIN_PASSWORD must be at least 8 characters; super admin not created.'); return; }
+  const existing = db.prepare('SELECT * FROM users WHERE email=?').get(email);
+  if (existing) {
+    if (!existing.is_superadmin) db.prepare('UPDATE users SET is_superadmin=1 WHERE id=?').run(existing.id);
+    return;
+  }
+  tx(() => {
+    const r = db.prepare('INSERT INTO users(name,email,password_hash,is_superadmin) VALUES(?,?,?,1)').run('Platform Admin', email, bcrypt.hashSync(password, 10));
+    db.prepare("INSERT INTO companies(user_id,name,gst_scheme) VALUES(?,?,'nongst')").run(r.lastInsertRowid, 'Platform admin');
+  });
+  console.log(`Super admin created: ${email}`);
+}
+ensureSuperAdmin();
+
+const needSuper = (req) => { if (!req.superadmin) throw bad('Super admin access required', 403); };
+app.get('/api/admin/stats', wrap((req) => {
+  needSuper(req);
+  const c = (sql, ...a) => db.prepare(sql).get(...a).v;
+  const d30 = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10), d7 = new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10);
+  return {
+    businesses: c('SELECT COUNT(*) v FROM users WHERE owner_id IS NULL AND is_superadmin=0'),
+    teamMembers: c('SELECT COUNT(*) v FROM users WHERE owner_id IS NOT NULL'),
+    suspended: c('SELECT COUNT(*) v FROM users WHERE owner_id IS NULL AND is_superadmin=0 AND disabled=1'),
+    invoices: c("SELECT COUNT(*) v FROM documents WHERE type='invoice'"),
+    documents: c('SELECT COUNT(*) v FROM documents'),
+    invoiceValue: r2(c("SELECT COALESCE(SUM(total),0) v FROM documents WHERE type='invoice'")),
+    activeLast30: c('SELECT COUNT(DISTINCT user_id) v FROM documents WHERE date>=?', d30),
+    signupsLast7: c('SELECT COUNT(*) v FROM users WHERE owner_id IS NULL AND is_superadmin=0 AND date(created_at)>=?', d7),
+  };
+}));
+app.get('/api/admin/businesses', wrap((req) => {
+  needSuper(req);
+  const q = `%${req.query.q || ''}%`;
+  return db.prepare(`SELECT u.id, u.name owner_name, u.email, u.disabled, u.created_at, c.name company, c.gstin, c.state, c.gst_scheme,
+      (SELECT COUNT(*) FROM users t WHERE t.owner_id=u.id) team,
+      (SELECT COUNT(*) FROM documents d WHERE d.user_id=u.id) documents,
+      (SELECT MAX(d.date) FROM documents d WHERE d.user_id=u.id) last_activity
+    FROM users u LEFT JOIN companies c ON c.user_id=u.id
+    WHERE u.owner_id IS NULL AND u.is_superadmin=0 AND (u.email LIKE ? OR u.name LIKE ? OR c.name LIKE ? OR c.gstin LIKE ?)
+    ORDER BY u.id DESC`).all(q, q, q, q);
+}));
+const adminTarget = (req) => {
+  needSuper(req);
+  const u = db.prepare('SELECT * FROM users WHERE id=?').get(req.params.id);
+  if (!u || u.is_superadmin) throw bad('User not found', 404);
+  return u;
+};
+app.post('/api/admin/businesses/:id/suspend', wrap((req) => {
+  const u = adminTarget(req);
+  if (u.owner_id) throw bad('Pick the business owner account', 400);
+  const flag = req.body.suspended ? 1 : 0;
+  db.prepare('UPDATE users SET disabled=? WHERE id=? OR owner_id=?').run(flag, u.id, u.id);
+  return { ok: true, suspended: !!flag };
+}));
+app.post('/api/admin/users/:id/reset-password', wrap((req) => {
+  const u = adminTarget(req);
+  const pw = String(req.body.password || '');
+  if (pw.length < 8) throw bad('Temporary password must be at least 8 characters');
+  db.prepare('UPDATE users SET password_hash=? WHERE id=?').run(bcrypt.hashSync(pw, 10), u.id);
   return { ok: true };
 }));
 

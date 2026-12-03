@@ -44,11 +44,12 @@ function useSubmit(fn) {
 export function Login() {
   const { login } = useAuth()
   const [f, setF] = useState({ email: '', password: '' })
+  const [notice] = useState(() => { const n = sessionStorage.getItem('tb_notice'); sessionStorage.removeItem('tb_notice'); return n })
   const { err, busy, submit } = useSubmit(() => login('/auth/login', f))
   return (
     <Shell title="Welcome back" sub="Log in to your TrackBill account." foot={<>New here? <Link to="/signup">Create a free account</Link></>}>
       <form onSubmit={submit} className="grid">
-        {err && <div className="alert err">{err}</div>}
+        {(err || notice) && <div className="alert err">{err || notice}</div>}
         <div><label className="f">Email</label><input type="email" required autoFocus value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></div>
         <div><label className="f">Password</label><input type="password" required value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} /></div>
         <button className="btn primary lg" disabled={busy}>{busy ? 'Logging in…' : 'Log in'}</button>

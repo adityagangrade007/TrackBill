@@ -11,6 +11,9 @@ async function req(method, path, body) {
   });
   const data = await res.json().catch(() => ({}));
   if (res.status === 401 && getToken()) { setToken(null); window.location.href = '/login'; }
+  if (res.status === 403 && /suspended/i.test(data.error || '') && getToken()) {
+    setToken(null); sessionStorage.setItem('tb_notice', data.error); window.location.href = '/login'
+  }
   if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
   return data;
 }

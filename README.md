@@ -28,6 +28,7 @@ npm test         # server: 27 unit/API tests (in-memory DB) · client: 4 tests i
 - **GST:** CGST+SGST vs IGST from your state and place of supply; GST, Composition (Bill of Supply) and Non-GST schemes; discounts, round-off, amount in words
 - Automatic stock movement (reversed on edit/delete); conversions (quotation/proforma/challan → invoice, PO → purchase bill)
 - Part/full payments, overdue tracking, ageing buckets, customer/vendor statements
+- **Platform super admin:** created from `SUPERADMIN_EMAIL` / `SUPERADMIN_PASSWORD`; sees all businesses and usage stats, can suspend/reactivate a business (blocks its whole team) and set a temporary password for locked-out users
 - Expenses, company logo, print / save as PDF
 - **Share:** public read-only link per document (can be turned off), WhatsApp and email-app buttons
 - **Reports:** GST summary, rate-wise and HSN summaries, B2B list, sales/purchases by party and item, receivables/payables, stock value; CSV export of core data

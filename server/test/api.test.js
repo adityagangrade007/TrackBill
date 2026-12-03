@@ -2,6 +2,8 @@ import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 
 process.env.DB_FILE = ':memory:';
+process.env.SUPERADMIN_EMAIL = 'Boss@Platform.IN';
+process.env.SUPERADMIN_PASSWORD = 'bossPass123';
 const { default: app } = await import('../src/app.js');
 
 let server, base;
@@ -228,4 +230,55 @@ test('e-invoice needs a valid GSTIN; e-way bill needs value above 50,000', async
   assert.equal((await call('POST', `/documents/${small.id}/eway`, { token: c.token })).status, 400);
   const big = (await call('POST', '/documents', { token: c.token, body: { type: 'invoice', party_id: c.cust.id, items: [{ name: 'Big', qty: 1, rate: 60000, gst_rate: 18 }] } })).body;
   assert.match((await call('POST', `/documents/${big.id}/eway`, { token: c.token })).body.eway_no, /^\d{12}$/);
+});
+
+test('super admin: created from env, hidden from signup, sees all businesses, others are blocked', async () => {
+  const login = await call('POST', '/auth/login', { body: { email: 'boss@platform.in', password: 'bossPass123' } });
+  assert.equal(login.status, 200, 'email from env is normalised to lower case');
+  const boss = login.body.token;
+  assert.equal((await call('GET', '/me', { token: boss })).body.user.superadmin, true);
+  const biz = await setup();
+  await inv(biz);
+  const stats = (await call('GET', '/admin/stats', { token: boss })).body;
+  assert.ok(stats.businesses >= 1 && stats.invoices >= 1 && stats.documents >= 1);
+  const list = (await call('GET', '/admin/businesses', { token: boss })).body;
+  const mine = list.find((b) => b.email === biz.email);
+  assert.ok(mine, 'new business is listed'); assert.equal(mine.documents, 1);
+  assert.ok(!list.some((b) => b.email === 'boss@platform.in'), 'super admin is not listed as a business');
+  // ordinary owners, even with the same endpoints, are refused
+  assert.equal((await call('GET', '/admin/stats', { token: biz.token })).status, 403);
+  assert.equal((await call('GET', '/admin/businesses', { token: biz.token })).status, 403);
+  assert.equal((await call('POST', `/admin/businesses/${mine.id}/suspend`, { token: biz.token, body: { suspended: true } })).status, 403);
+  assert.equal((await call('GET', '/admin/stats')).status, 401);
+  // public signup cannot grant it
+  const r = await call('POST', '/auth/register', { body: { name: 'x', email: 'sneaky@t.in', password: 'secret1', company: 'c', is_superadmin: 1 } });
+  assert.equal((await call('GET', '/me', { token: r.body.token })).body.user.superadmin, false);
+});
+
+test('super admin: suspend blocks login and API for the whole team, and can be reversed', async () => {
+  const boss = (await call('POST', '/auth/login', { body: { email: 'boss@platform.in', password: 'bossPass123' } })).body.token;
+  const biz = await setup();
+  const staffEmail = `s${++n}@t.in`;
+  await call('POST', '/users', { token: biz.token, body: { name: 's', email: staffEmail, password: 'secret1', role: 'staff' } });
+  const staff = (await call('POST', '/auth/login', { body: { email: staffEmail, password: 'secret1' } })).body.token;
+  const id = (await call('GET', '/admin/businesses?q=' + encodeURIComponent(biz.email), { token: boss })).body[0].id;
+  assert.equal((await call('POST', `/admin/businesses/${id}/suspend`, { token: boss, body: { suspended: true } })).status, 200);
+  assert.equal((await call('GET', '/items', { token: biz.token })).status, 403, 'existing session is cut off');
+  assert.equal((await call('GET', '/items', { token: staff })).status, 403, 'team members too');
+  assert.equal((await call('POST', '/auth/login', { body: { email: biz.email, password: 'secret1' } })).status, 403);
+  assert.equal((await call('POST', `/admin/businesses/${id}/suspend`, { token: boss, body: { suspended: false } })).status, 200);
+  assert.equal((await call('GET', '/items', { token: biz.token })).status, 200);
+  assert.equal((await call('GET', '/items', { token: staff })).status, 200);
+});
+
+test('super admin: reset password works, enforces length, and cannot target the super admin', async () => {
+  const boss = (await call('POST', '/auth/login', { body: { email: 'boss@platform.in', password: 'bossPass123' } })).body.token;
+  const biz = await setup();
+  const id = (await call('GET', '/admin/businesses?q=' + encodeURIComponent(biz.email), { token: boss })).body[0].id;
+  assert.equal((await call('POST', `/admin/users/${id}/reset-password`, { token: boss, body: { password: 'short' } })).status, 400);
+  assert.equal((await call('POST', `/admin/users/${id}/reset-password`, { token: boss, body: { password: 'newTempPass1' } })).status, 200);
+  assert.equal((await call('POST', '/auth/login', { body: { email: biz.email, password: 'secret1' } })).status, 401);
+  assert.equal((await call('POST', '/auth/login', { body: { email: biz.email, password: 'newTempPass1' } })).status, 200);
+  const bossId = (await call('GET', '/me', { token: boss })).body.user.id;
+  assert.equal((await call('POST', `/admin/users/${bossId}/reset-password`, { token: boss, body: { password: 'hackedPass1' } })).status, 404);
 });

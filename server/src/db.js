@@ -46,7 +46,7 @@ CREATE TABLE IF NOT EXISTS payments (
 CREATE INDEX IF NOT EXISTS idx_docs_user_type ON documents(user_id, type, date);
 `);
 
-for (const sql of ["ALTER TABLE users ADD COLUMN owner_id INTEGER", "ALTER TABLE users ADD COLUMN role TEXT DEFAULT 'owner'", "ALTER TABLE documents ADD COLUMN share_token TEXT", "ALTER TABLE companies ADD COLUMN doc_settings TEXT DEFAULT '{}'", "ALTER TABLE companies ADD COLUMN gst_scheme TEXT DEFAULT ''", "ALTER TABLE companies ADD COLUMN logo TEXT DEFAULT ''"]) { try { db.exec(sql); } catch { /* column exists */ } }
+for (const sql of ["ALTER TABLE users ADD COLUMN is_superadmin INTEGER DEFAULT 0", "ALTER TABLE users ADD COLUMN disabled INTEGER DEFAULT 0", "ALTER TABLE users ADD COLUMN owner_id INTEGER", "ALTER TABLE users ADD COLUMN role TEXT DEFAULT 'owner'", "ALTER TABLE documents ADD COLUMN share_token TEXT", "ALTER TABLE companies ADD COLUMN doc_settings TEXT DEFAULT '{}'", "ALTER TABLE companies ADD COLUMN gst_scheme TEXT DEFAULT ''", "ALTER TABLE companies ADD COLUMN logo TEXT DEFAULT ''"]) { try { db.exec(sql); } catch { /* column exists */ } }
 db.exec(`CREATE TABLE IF NOT EXISTS expenses (
   id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, date TEXT NOT NULL, category TEXT DEFAULT 'General', payee TEXT DEFAULT '',
   amount REAL NOT NULL, gst_amount REAL DEFAULT 0, mode TEXT DEFAULT 'Cash', notes TEXT DEFAULT ''

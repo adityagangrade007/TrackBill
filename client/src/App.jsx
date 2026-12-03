@@ -16,6 +16,7 @@ import Statement from './pages/Statement'
 import Payments from './pages/Payments'
 import Reports from './pages/Reports'
 import PublicDoc from './pages/PublicDoc'
+import Admin from './pages/Admin'
 import Settings from './pages/Settings'
 
 export default function App() {
@@ -50,7 +51,8 @@ export default function App() {
         <Route path="/login" element={<Login />} />
         <Route path="/signup" element={<Signup />} />
         <Route path="/app" element={guard(<Layout />)}>
-          <Route index element={<Dashboard />} />
+          <Route index element={me?.user.superadmin ? <Navigate to="admin" replace /> : <Dashboard />} />
+          <Route path="admin" element={me?.user.superadmin ? <Admin /> : <Navigate to="/app" replace />} />
           <Route path="customers" element={<Parties type="customer" />} />
           <Route path="vendors" element={<Parties type="vendor" />} />
           <Route path="parties/:id/statement" element={<Statement />} />

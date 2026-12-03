@@ -20,7 +20,16 @@ export default function Layout() {
     <div className="shell" onClick={() => open && setOpen(false)}>
       <aside className={'side' + (open ? ' open' : '')}>
         <div className="logo"><Logo /> TrackBill</div>
-        <Item to="/app" end><Icon name="dashboard" /> Dashboard</Item>
+        {me.user.superadmin ? (
+          <>
+            <h6>Platform</h6>
+            <Item to="/app/admin"><Icon name="shield" /> Platform admin</Item>
+          </>
+        ) : (
+          <Item to="/app" end><Icon name="dashboard" /> Dashboard</Item>
+        )}
+        {!me.user.superadmin && (
+          <>
         <h6>Sales</h6>
         <Item to="/app/customers"><Icon name="users" /> Customers</Item>
         {docLinks('sales')}
@@ -32,6 +41,8 @@ export default function Layout() {
         {role !== 'staff' && <Item to="/app/expenses"><Icon name="receipt" /> Expenses</Item>}
         <Item to="/app/payments"><Icon name="wallet" /> Payments</Item>
         {role !== 'staff' && <Item to="/app/reports"><Icon name="chart" /> Reports</Item>}
+          </>
+        )}
         <h6>Account</h6>
         <Item to="/app/settings"><Icon name="settings" /> Settings</Item>
       </aside>
@@ -42,13 +53,13 @@ export default function Layout() {
             <strong>{me.company.name || 'Your business'}</strong>
           </div>
           <div className="row">
-            {role !== 'accountant' && <button className="btn primary sm hide-sm" onClick={() => nav('/app/d/invoice/new')}>+ New invoice</button>}
+            {role !== 'accountant' && !me.user.superadmin && <button className="btn primary sm hide-sm" onClick={() => nav('/app/d/invoice/new')}>+ New invoice</button>}
             <span className="muted small hide-sm">{me.user.name} · <b style={{ textTransform: 'capitalize' }}>{role}</b></span>
             <button className="btn sm" onClick={() => { logout(); nav('/') }}>Log out</button>
           </div>
         </header>
         <div className="content"><Outlet /></div>
-        {!me.company.gst_scheme && (role === 'owner' || role === 'admin') && <GstSetup />}
+        {!me.company.gst_scheme && !me.user.superadmin && (role === 'owner' || role === 'admin') && <GstSetup />}
       </div>
     </div>
   )

@@ -14,3 +14,8 @@ services:
         value: production
       - key: JWT_SECRET
         generateValue: true
+      # Platform super admin (you will be asked for these when applying the blueprint)
+      - key: SUPERADMIN_EMAIL
+        sync: false
+      - key: SUPERADMIN_PASSWORD
+        sync: false
