@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth'
+import Icon from '../components/Icon'
 import Logo from '../components/Logo'
 
 function Shell({ title, sub, children, foot }) {
@@ -11,9 +12,9 @@ function Shell({ title, sub, children, foot }) {
         <div>
           <h2>Bill faster. Track every rupee.</h2>
           <ul>
-            <li>✓ GST-ready invoices with CGST / SGST / IGST</li>
-            <li>✓ Inventory that updates itself with every bill</li>
-            <li>✓ Payments, dues and GST summaries in one place</li>
+            <li><Icon name="check" /> GST-ready invoices with CGST / SGST / IGST</li>
+            <li><Icon name="check" /> Inventory that updates itself with every bill</li>
+            <li><Icon name="check" /> Payments, dues and GST summaries in one place</li>
           </ul>
         </div>
         <span className="small" style={{ opacity: .7 }}>Free to start. No card needed.</span>

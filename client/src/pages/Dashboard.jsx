@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../api'
+import Icon from '../components/Icon'
 import { useAuth } from '../auth'
 import { inr, inr0, fmtDate, DOCS } from '../util'
 
@@ -24,7 +25,7 @@ export default function Dashboard() {
       {done < steps.length && (
         <div className="card mb">
           <div className="row between"><h3 style={{ margin: 0 }}>Get started</h3><span className="badge plain">{done} of {steps.length} done</span></div>
-          <div className="row wrap mt" style={{ gap: 8 }}>{steps.map(([l, ok, to]) => <Link key={l} to={to} className="btn sm" style={ok ? { textDecoration: 'line-through', color: 'var(--muted)' } : undefined}>{ok ? '✓' : '○'} {l}</Link>)}</div>
+          <div className="row wrap mt" style={{ gap: 8 }}>{steps.map(([l, ok, to]) => <Link key={l} to={to} className="btn sm" style={ok ? { textDecoration: 'line-through', color: 'var(--muted)' } : undefined}><Icon name={ok ? 'check' : 'circle'} size={14} /> {l}</Link>)}</div>
         </div>)}
       <div className="statgrid mb">
         <div className="card stat"><span className="l">Sales this month</span><span className="v">{inr0(d.salesThisMonth)}</span></div>
@@ -49,7 +50,7 @@ export default function Dashboard() {
           <h3>Low stock</h3>
           {d.lowStock.length === 0 ? <p className="muted">All items are above their minimum level.</p> :
             d.lowStock.map((i) => <div className="row between" key={i.id} style={{ padding: '6px 0' }}><span>{i.name}</span><span className="badge unpaid">{i.stock} {i.unit}</span></div>)}
-          <Link to="/app/items" className="small">Manage items →</Link>
+          <Link to="/app/items" className="small">Manage items <Icon name="right" size={13} /></Link>
         </div>
       </div>
       <div className="card tbl">

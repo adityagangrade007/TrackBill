@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { api } from '../api'
+import Icon from '../components/Icon'
 import { fmtDate, inr } from '../util'
 
 const fyStart = () => { const d = new Date(); return `${d.getMonth() >= 3 ? d.getFullYear() : d.getFullYear() - 1}-04-01` }
@@ -16,9 +17,9 @@ export default function Statement() {
   return (
     <>
       <div className="pagehead noprint">
-        <div><Link to={sales ? '/app/customers' : '/app/vendors'} className="small">← {sales ? 'Customers' : 'Vendors'}</Link><h1>Statement</h1></div>
+        <div><Link to={sales ? '/app/customers' : '/app/vendors'} className="small"><Icon name="left" size={14} /> {sales ? 'Customers' : 'Vendors'}</Link><h1>Statement</h1></div>
         <div className="row wrap"><input type="date" value={from} onChange={(e) => setFrom(e.target.value)} style={{ width: 160 }} /><span className="muted">to</span><input type="date" value={to} onChange={(e) => setTo(e.target.value)} style={{ width: 160 }} />
-          <button className="btn" onClick={() => window.print()}>🖨 Print / PDF</button></div>
+          <button className="btn" onClick={() => window.print()}><Icon name="printer" /> Print / PDF</button></div>
       </div>
       <div className="paper">
         <div className="row between" style={{ alignItems: 'flex-start' }}>

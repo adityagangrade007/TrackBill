@@ -1,18 +1,19 @@
 import { Link } from 'react-router-dom'
+import Icon from '../components/Icon'
 import Logo from '../components/Logo'
 
 const YEAR = new Date().getFullYear()
 
 const features = [
-  ['🧾', 'GST tax invoices', 'Automatic CGST/SGST or IGST based on place of supply, HSN/SAC codes, discounts and amount in words.'],
-  ['📦', 'Inventory management', 'Stock rises with purchase bills and falls with invoices. Get low-stock alerts before you run out.'],
-  ['💰', 'Payment tracking', 'Record full or part payments, see who owes you, and watch overdue dues by age.'],
-  ['📝', 'Quotations & proforma', 'Send a quote, win the deal, convert to an invoice in one click.'],
-  ['🚚', 'Delivery challans', 'Dispatch goods with a challan and bill later — no re-typing.'],
-  ['🛒', 'Purchase orders & bills', 'Order from vendors, convert to a purchase bill and keep input tax credit organised.'],
-  ['↩️', 'Credit & debit notes', 'Handle returns and adjustments cleanly, with stock and tax adjusted automatically.'],
-  ['📈', 'GST & business reports', 'Output vs input tax, rate-wise and HSN summaries, B2B list, outstanding and stock reports.'],
-  ['🔖', 'E-invoice & e-way bill', 'Generate IRN and e-way details from the invoice screen (demo mode until portal credentials are linked).'],
+  ['invoice', 'GST tax invoices', 'Automatic CGST/SGST or IGST based on place of supply, HSN/SAC codes, discounts and amount in words.'],
+  ['package', 'Inventory management', 'Stock rises with purchase bills and falls with invoices. Get low-stock alerts before you run out.'],
+  ['wallet', 'Payment tracking', 'Record full or part payments, see who owes you, and watch overdue dues by age.'],
+  ['quote', 'Quotations & proforma', 'Send a quote, win the deal, convert to an invoice in one click.'],
+  ['truck', 'Delivery challans', 'Dispatch goods with a challan and bill later — no re-typing.'],
+  ['cart', 'Purchase orders & bills', 'Order from vendors, convert to a purchase bill and keep input tax credit organised.'],
+  ['undo', 'Credit & debit notes', 'Handle returns and adjustments cleanly, with stock and tax adjusted automatically.'],
+  ['chart', 'GST & business reports', 'Output vs input tax, rate-wise and HSN summaries, B2B list, outstanding and stock reports.'],
+  ['filecheck', 'E-invoice & e-way bill', 'Generate IRN and e-way details from the invoice screen (demo mode until portal credentials are linked).'],
 ]
 const steps = [
   ['Add your business', 'Enter your name, GSTIN, address and bank details once.'],
@@ -42,7 +43,7 @@ export default function Landing() {
           <h1 style={{ marginTop: 16 }}>Billing that <em>keeps track</em> of everything.</h1>
           <p className="lead">Create GST invoices, manage stock, record payments and see what you are owed — all from your browser.</p>
           <div className="row wrap">
-            <Link to="/signup" className="btn primary lg">Start free →</Link>
+            <Link to="/signup" className="btn primary lg">Start free <Icon name="right" size={16} /></Link>
             <a href="#features" className="btn lg">See features</a>
           </div>
           <div className="chips"><span>GST invoices</span><span>Inventory</span><span>Payments</span><span>E-invoice</span><span>E-way bill</span><span>Delivery challan</span><span>Credit &amp; debit notes</span></div>
@@ -71,8 +72,8 @@ export default function Landing() {
         <h2 className="t">Who is TrackBill for?</h2>
         <p className="s">Keep customers, invoices, stock and payments together in one place.</p>
         <div className="grid g4">
-          {[['🏪', 'Retailers', 'Sales invoices, item records and customer payments.'], ['🏢', 'Wholesalers', 'Customer and vendor records, purchase bills, stock movement.'], ['🧰', 'Service businesses', 'Quotations and invoices for services, with dues follow-up.'], ['🧮', 'Accountants', 'GST summaries, B2B lists and client statements.']].map(([i, t, d]) => (
-            <div className="card feat" key={t}><div className="ic">{i}</div><h3>{t}</h3><p>{d}</p></div>))}
+          {[['store', 'Retailers', 'Sales invoices, item records and customer payments.'], ['building', 'Wholesalers', 'Customer and vendor records, purchase bills, stock movement.'], ['briefcase', 'Service businesses', 'Quotations and invoices for services, with dues follow-up.'], ['calculator', 'Accountants', 'GST summaries, B2B lists and client statements.']].map(([i, t, d]) => (
+            <div className="card feat" key={t}><div className="ic"><Icon name={i} size={22} /></div><h3>{t}</h3><p>{d}</p></div>))}
         </div>
       </div></section>
 
@@ -80,7 +81,7 @@ export default function Landing() {
         <span className="eyebrow">Features</span>
         <h2 className="t">Every document and report you need</h2>
         <p className="s">From quotation to payment, TrackBill covers the full billing cycle.</p>
-        <div className="grid g3">{features.map(([i, t, d]) => <div className="card feat" key={t}><div className="ic">{i}</div><h3>{t}</h3><p>{d}</p></div>)}</div>
+        <div className="grid g3">{features.map(([i, t, d]) => <div className="card feat" key={t}><div className="ic"><Icon name={i} size={22} /></div><h3>{t}</h3><p>{d}</p></div>)}</div>
       </div></section>
 
       <section className="sec alt" id="how"><div className="l-in">

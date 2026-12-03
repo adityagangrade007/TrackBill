@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api } from '../api'
 import Modal from '../components/Modal'
+import Icon from '../components/Icon'
 import Paper from '../components/Paper'
 import ShareModal from '../components/ShareModal'
 import { DOCS, PAY_MODES, fmtDate, inr, today } from '../util'
@@ -26,14 +27,14 @@ export default function DocView() {
   return (
     <>
       <div className="pagehead noprint">
-        <div><Link to={`/app/d/${type}`} className="small">← {cfg.plural}</Link><h1>{d.number}</h1></div>
+        <div><Link to={`/app/d/${type}`} className="small"><Icon name="left" size={14} /> {cfg.plural}</Link><h1>{d.number}</h1></div>
         <div className="row wrap">
-          <button className="btn" onClick={() => window.print()}>🖨 Print / PDF</button>
-          <button className="btn" onClick={() => setShare(true)}>↗ Share</button>
+          <button className="btn" onClick={() => window.print()}><Icon name="printer" /> Print / PDF</button>
+          <button className="btn" onClick={() => setShare(true)}><Icon name="share" /> Share</button>
           {cfg.payable && balance > 0.005 && <button className="btn primary" onClick={() => setPay({ amount: balance, date: today(), mode: 'Cash', reference: '' })}>Record payment</button>}
           {cfg.convert && d.status !== 'converted' && <button className="btn primary" onClick={convert}>{cfg.convert}</button>}
-          {einv && <button className="btn" onClick={() => run(() => api.post(`/documents/${id}/einvoice`), 'E-invoice IRN generated (demo mode).')}>{d.irn ? 'IRN ✓' : 'Generate e-invoice'}</button>}
-          {einv && <button className="btn" onClick={() => run(() => api.post(`/documents/${id}/eway`), 'E-way bill generated (demo mode).')}>{d.eway_no ? 'E-way ✓' : 'E-way bill'}</button>}
+          {einv && <button className="btn" onClick={() => run(() => api.post(`/documents/${id}/einvoice`), 'E-invoice IRN generated (demo mode).')}>{d.irn ? <><Icon name="check" /> IRN generated</> : <><Icon name="filecheck" /> Generate e-invoice</>}</button>}
+          {einv && <button className="btn" onClick={() => run(() => api.post(`/documents/${id}/eway`), 'E-way bill generated (demo mode).')}>{d.eway_no ? <><Icon name="check" /> E-way generated</> : <><Icon name="truck" /> E-way bill</>}</button>}
           {d.status !== 'converted' && <Link className="btn" to={`/app/d/${type}/${id}/edit`}>Edit</Link>}
           <button className="btn danger" onClick={del}>Delete</button>
         </div>

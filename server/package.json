@@ -4,8 +4,8 @@
   "type": "module",
   "engines": { "node": ">=22.13" },
   "scripts": {
-    "start": "node --env-file-if-exists=.env src/index.js",
-    "dev": "node --watch --env-file-if-exists=.env src/index.js",
+    "start": "node src/index.js",
+    "dev": "node --watch src/index.js",
     "seed": "node src/seed.js",
     "test": "node --no-warnings --test \"test/*.test.js\"",
     "lint": "npx --yes oxlint@latest src test"

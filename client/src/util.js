@@ -68,3 +68,6 @@ export const ROLE_INFO = {
   accountant: 'Read-only, plus recording payments and expenses; can view reports',
   staff: 'Creates and edits documents, customers and items; cannot delete or view reports',
 }
+
+// sidebar icon name per document type (see components/Icon.jsx)
+export const DOC_ICON = { invoice: 'invoice', quotation: 'quote', proforma: 'copy', challan: 'truck', credit_note: 'undo', purchase_order: 'cart', purchase_bill: 'inbox', debit_note: 'redo' }

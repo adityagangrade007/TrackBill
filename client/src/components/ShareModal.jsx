@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api'
+import Icon from './Icon'
 import Modal from './Modal'
 import { inr, fmtDate } from '../util'
 
@@ -18,7 +19,7 @@ export default function ShareModal({ d, cfg, onClose }) {
     <Modal title={`Share ${d.number}`} onClose={onClose}>
       {err && <div className="alert err">{err}</div>}
       <p className="muted small" style={{ marginTop: -8 }}>Anyone with this link can view this document (no login). Turn the link off at any time.</p>
-      <div className="row mb"><input readOnly value={link} onFocus={(e) => e.target.select()} /><button className="btn" disabled={!link} onClick={copy}>{copied ? 'Copied ✓' : 'Copy'}</button></div>
+      <div className="row mb"><input readOnly value={link} onFocus={(e) => e.target.select()} /><button className="btn" disabled={!link} onClick={copy}>{copied ? <><Icon name="check" /> Copied</> : 'Copy'}</button></div>
       <div className="grid g2">
         <div><label className="f">WhatsApp number</label><input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="10-digit mobile" /></div>
         <div><label className="f">Email</label><input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="customer@example.com" /></div>

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { api } from '../api'
 import { useAuth } from '../auth'
+import Icon from './Icon'
 import Modal from './Modal'
 import { STATES, validGstin } from '../util'
 
@@ -29,7 +30,7 @@ export default function GstSetup() {
         <div><label className="f">Business state</label><select value={state} onChange={(e) => setState(e.target.value)}><option value="">Select state</option>{STATES.map((s) => <option key={s}>{s}</option>)}</select></div>
       </div>
       {scheme !== 'gst' && <div className="alert info mt" style={{ marginBottom: 0 }}>No GST will be charged on your documents{scheme === 'composition' ? ' (invoices are issued as Bill of Supply)' : ''}.</div>}
-      <div className="row mt" style={{ justifyContent: 'flex-end' }}><button className="btn primary" disabled={busy} onClick={go}>✓ Start</button></div>
+      <div className="row mt" style={{ justifyContent: 'flex-end' }}><button className="btn primary" disabled={busy} onClick={go}><Icon name="check" /> Start</button></div>
     </Modal>
   )
 }

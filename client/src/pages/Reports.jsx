@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { getToken } from '../api'
+import Icon from '../components/Icon'
 import { useApi } from '../useApi'
 import { fmtDate, inr } from '../util'
 
@@ -72,12 +73,12 @@ export default function Reports() {
         </div>)}
       {data && (tab === 'recv' || tab === 'pay') && (
         <div className="card tbl">
-          <Table rows={data} empty="Nothing outstanding. 🎉" cols={[['Number', (r) => r.number], [tab === 'recv' ? 'Customer' : 'Vendor', (r) => r.party_name], ['Due', (r) => fmtDate(r.due_date)],
+          <Table rows={data} empty="Nothing outstanding." cols={[['Number', (r) => r.number], [tab === 'recv' ? 'Customer' : 'Vendor', (r) => r.party_name], ['Due', (r) => fmtDate(r.due_date)],
             ['Age', (r) => <span className={'badge ' + (r.overdueDays ? 'unpaid' : 'paid')}>{r.bucket}{r.overdueDays ? ` (${r.overdueDays}d)` : ''}</span>], ['Total', (r) => inr(r.total), 1], ['Balance', (r) => <b>{inr(r.balance)}</b>, 1]]}
             foot={<tfoot><tr><td colSpan={5} className="right"><b>Total outstanding</b></td><td className="right"><b>{inr(data.reduce((s, r) => s + r.balance, 0))}</b></td></tr></tfoot>} /></div>)}
       {tab === 'export' && (
         <div className="card"><h3>Download your data (CSV)</h3><p className="muted" style={{ marginTop: -6 }}>Opens in Excel or Google Sheets. Useful for backups and for your accountant.</p>
-          <div className="row wrap">{[['customers', 'Customers'], ['vendors', 'Vendors'], ['items', 'Items'], ['invoices', 'Invoices'], ['purchase_bills', 'Purchase bills'], ['expenses', 'Expenses']].map(([k, l]) => <button key={k} className="btn" onClick={() => download(k)}>⬇ {l}</button>)}</div></div>)}
+          <div className="row wrap">{[['customers', 'Customers'], ['vendors', 'Vendors'], ['items', 'Items'], ['invoices', 'Invoices'], ['purchase_bills', 'Purchase bills'], ['expenses', 'Expenses']].map(([k, l]) => <button key={k} className="btn" onClick={() => download(k)}><Icon name="download" /> {l}</button>)}</div></div>)}
       {data && tab === 'stock' && (
         <div className="card tbl">
           <Table rows={data} empty="No items yet." cols={[['Item', (r) => r.name], ['HSN', (r) => r.hsn || '—'], ['Stock', (r) => r.track_stock ? <span className={'badge ' + (r.stock <= r.min_stock ? 'unpaid' : 'paid')}>{r.stock} {r.unit}</span> : 'Service', 1], ['Purchase price', (r) => inr(r.purchase_price), 1], ['Stock value', (r) => r.track_stock ? inr(r.value) : '—', 1]]}

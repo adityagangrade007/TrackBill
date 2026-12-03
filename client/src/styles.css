@@ -70,7 +70,14 @@ footer.l-foot{background:#0f172a;color:#94a3b8;padding:46px 0 30px}footer .cols{
 @media print{body{background:#fff}.side,.top,.noprint,.toolbar{display:none!important}.main{margin:0}.content{padding:0;max-width:none}.paper{border:0;box-shadow:none;padding:0;max-width:none}.paper table th{background:#eee!important;color:#000!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}}
 
 .badge.plain{text-transform:none}
-.lines select.unit{min-width:78px}.statgrid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(230px,1fr))}
+.lines select.unit{min-width:78px}.statgrid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(190px,1fr))}
 
 .card{overflow-x:auto}
 @media(max-width:620px){.top .hide-sm{display:none}.top{gap:8px}.top strong{font-size:14px}}
+
+.icon{flex:none;vertical-align:-3px}
+.side a .icon{opacity:.8}.side a.active .icon,.side a:hover .icon{opacity:1}
+.btn .icon{vertical-align:-3px}.btn.sm .icon{vertical-align:-2px}
+.feat .ic{color:var(--brand)}
+.authside li{display:flex;align-items:center;gap:10px}.authside li .icon{background:rgba(255,255,255,.18);border-radius:50%;padding:3px;width:22px;height:22px}
+.small .icon{vertical-align:-2px}

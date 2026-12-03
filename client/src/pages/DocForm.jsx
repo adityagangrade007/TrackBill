@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Navigate, useNavigate, useParams } from 'react-router-dom'
 import { api } from '../api'
 import { useAuth } from '../auth'
+import Icon from '../components/Icon'
 import PartyForm from '../components/PartyForm'
 import { DOCS, GST_RATES, STATES, UNITS, computeTotals, inr, today } from '../util'
 
@@ -92,7 +93,7 @@ export default function DocForm() {
               <td><input className="num" style={{ width: 70 }} type="number" min="0" max="100" step="any" value={l.discount_pct} onChange={(e) => setLine(i, { discount_pct: e.target.value })} /></td>
               <td><select className="gst" disabled={!taxed} value={taxed ? l.gst_rate : 0} onChange={(e) => setLine(i, { gst_rate: e.target.value })}>{[...new Set([...GST_RATES, Number(l.gst_rate)])].map((r) => <option key={r} value={r}>{r}%</option>)}</select></td>
               <td className="right nowrap"><b>{inr(t.lines[i].total)}</b></td>
-              <td><button type="button" className="btn sm ghost danger" aria-label="Remove line" disabled={lines.length === 1} onClick={() => setLines(lines.filter((_, k) => k !== i))}>✕</button></td>
+              <td><button type="button" className="btn sm ghost danger" aria-label="Remove line" disabled={lines.length === 1} onClick={() => setLines(lines.filter((_, k) => k !== i))}><Icon name="x" size={15} /></button></td>
             </tr>))}</tbody></table>
         <button type="button" className="btn sm" style={{ margin: '8px 4px' }} onClick={() => setLines([...lines, blank()])}>+ Add line</button>
       </div>
