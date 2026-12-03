@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { getToken } from '../api'
+import { BASE, getToken } from '../api'
 import Icon from '../components/Icon'
 import { useApi } from '../useApi'
 import { fmtDate, inr } from '../util'
@@ -31,7 +31,7 @@ export default function Reports() {
   const download = async (kind) => {
     setErr('')
     try {
-      const r = await fetch(`/api/export/${kind}`, { headers: { Authorization: `Bearer ${getToken()}` } })
+      const r = await fetch(`${BASE}/export/${kind}`, { headers: { Authorization: `Bearer ${getToken()}` } })
       if (!r.ok) throw new Error((await r.json()).error || 'Export failed')
       const a = document.createElement('a'); a.href = URL.createObjectURL(await r.blob()); a.download = `trackbill-${kind}.csv`; a.click()
     } catch (x) { setErr(x.message) }

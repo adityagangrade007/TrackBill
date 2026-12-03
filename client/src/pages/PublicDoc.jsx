@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import Icon from '../components/Icon'
+import { BASE } from '../api'
 import Paper from '../components/Paper'
 import { DOCS } from '../util'
 
@@ -8,7 +9,7 @@ export default function PublicDoc() {
   const { token } = useParams()
   const [d, setD] = useState(null), [err, setErr] = useState('')
   useEffect(() => {
-    fetch(`/api/public/${token}`).then(async (r) => { const j = await r.json(); if (!r.ok) throw new Error(j.error); setD(j) }).catch((e) => setErr(e.message))
+    fetch(`${BASE}/public/${token}`).then(async (r) => { const j = await r.json(); if (!r.ok) throw new Error(j.error); setD(j) }).catch((e) => setErr(e.message))
   }, [token])
   if (err) return <div className="empty"><b>Unavailable</b>{err}</div>
   if (!d) return <div className="empty">Loading…</div>

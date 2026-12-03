@@ -3,6 +3,9 @@ import cors from 'cors';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { db, tx } from './db.js';
 import { DOC_TYPES, computeTotals, fiscalYear, r2 } from './gst.js';
 
@@ -39,6 +42,8 @@ const wrap = (fn) => (req, res) => {
 };
 const bad = (msg, status = 400) => Object.assign(new Error(msg), { status });
 const today = () => new Date().toISOString().slice(0, 10);
+
+app.get('/api/health', (req, res) => res.json({ ok: true }));
 
 // ---------- auth ----------
 const sign = (u) => jwt.sign({ id: u.id }, SECRET, { expiresIn: '7d' });
@@ -539,6 +544,13 @@ app.get('/api/export/:kind', (req, res) => {
 });
 
 app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
+// Serve the built React app (client/dist) from the same server, with SPA fallback for deep links.
+const dist = fileURLToPath(new URL('../../client/dist', import.meta.url));
+if (fs.existsSync(path.join(dist, 'index.html'))) {
+  app.use(express.static(dist, { maxAge: '1h', index: false }));
+  app.get(/^\/(?!api(\/|$)).*/, (req, res) => res.sendFile(path.join(dist, 'index.html')));
+}
+
 // eslint-disable-next-line no-unused-vars
 app.use((err, req, res, next) => {
   if (err.type === 'entity.parse.failed') return res.status(400).json({ error: 'Invalid JSON body' });
