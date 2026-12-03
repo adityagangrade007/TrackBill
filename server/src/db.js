@@ -1,12 +1,57 @@
-import { DatabaseSync } from 'node:sqlite';
+// Database layer on libSQL (SQLite-compatible).
+//  - Production: Turso  -> set TURSO_DATABASE_URL (libsql://...) and TURSO_AUTH_TOKEN
+//  - Development/tests: a local SQLite file (DB_FILE, default server/trackbill.db) or ':memory:'
+import { AsyncLocalStorage } from 'node:async_hooks';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createClient } from '@libsql/client';
 
 const dir = path.dirname(fileURLToPath(import.meta.url));
-export const db = new DatabaseSync(process.env.DB_FILE || path.join(dir, '..', 'trackbill.db'));
-db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
+const dbFile = process.env.DB_FILE || path.join(dir, '..', 'trackbill.db');
+const remote = !!process.env.TURSO_DATABASE_URL;
+const url = remote ? process.env.TURSO_DATABASE_URL : dbFile === ':memory:' ? ':memory:' : `file:${dbFile}`;
 
-db.exec(`
+export const dbKind = remote ? 'turso' : dbFile === ':memory:' ? 'memory' : 'local-file';
+if (process.env.NODE_ENV === 'production' && !remote) {
+  console.warn('WARNING: TURSO_DATABASE_URL is not set. Using a local database file, which is DELETED on most free hosts when the service restarts.');
+}
+
+const client = createClient({ url, authToken: process.env.TURSO_AUTH_TOKEN || undefined });
+const scope = new AsyncLocalStorage(); // holds the open transaction for the current request, if any
+
+const clean = (a) => (a === undefined ? null : typeof a === 'boolean' ? Number(a) : a);
+const run = (sql, args = []) => (scope.getStore() || client).execute({ sql, args: args.map(clean) });
+const plain = (rs) => rs.rows.map((r) => Object.fromEntries(rs.columns.map((c, i) => [c, r[i]])));
+
+// Same shape as before, but every call returns a promise: await db.prepare(sql).get(...args)
+export const db = {
+  prepare: (sql) => ({
+    get: async (...a) => plain(await run(sql, a))[0],
+    all: async (...a) => plain(await run(sql, a)),
+    run: async (...a) => {
+      const r = await run(sql, a);
+      return { changes: r.rowsAffected, lastInsertRowid: Number(r.lastInsertRowid ?? 0) };
+    },
+  }),
+};
+
+// Run fn inside a transaction; every db call made (directly or via helpers) joins it. Rolls back on error.
+export async function tx(fn) {
+  if (scope.getStore()) return fn(); // already inside a transaction
+  const t = await client.transaction('write');
+  try {
+    const result = await scope.run(t, fn);
+    await t.commit();
+    return result;
+  } catch (e) {
+    try { await t.rollback(); } catch { /* connection already gone */ }
+    throw e;
+  } finally {
+    t.close();
+  }
+}
+
+const SCHEMA = `
 CREATE TABLE IF NOT EXISTS users (
   id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT UNIQUE NOT NULL, password_hash TEXT NOT NULL,
   created_at TEXT DEFAULT CURRENT_TIMESTAMP
@@ -43,16 +88,32 @@ CREATE TABLE IF NOT EXISTS payments (
   id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, document_id INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
   date TEXT NOT NULL, amount REAL NOT NULL, mode TEXT DEFAULT 'Cash', reference TEXT DEFAULT '', notes TEXT DEFAULT ''
 );
-CREATE INDEX IF NOT EXISTS idx_docs_user_type ON documents(user_id, type, date);
-`);
-
-for (const sql of ["ALTER TABLE users ADD COLUMN is_superadmin INTEGER DEFAULT 0", "ALTER TABLE users ADD COLUMN disabled INTEGER DEFAULT 0", "ALTER TABLE users ADD COLUMN owner_id INTEGER", "ALTER TABLE users ADD COLUMN role TEXT DEFAULT 'owner'", "ALTER TABLE documents ADD COLUMN share_token TEXT", "ALTER TABLE companies ADD COLUMN doc_settings TEXT DEFAULT '{}'", "ALTER TABLE companies ADD COLUMN gst_scheme TEXT DEFAULT ''", "ALTER TABLE companies ADD COLUMN logo TEXT DEFAULT ''"]) { try { db.exec(sql); } catch { /* column exists */ } }
-db.exec(`CREATE TABLE IF NOT EXISTS expenses (
+CREATE TABLE IF NOT EXISTS expenses (
   id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, date TEXT NOT NULL, category TEXT DEFAULT 'General', payee TEXT DEFAULT '',
   amount REAL NOT NULL, gst_amount REAL DEFAULT 0, mode TEXT DEFAULT 'Cash', notes TEXT DEFAULT ''
-);`);
+);
+CREATE INDEX IF NOT EXISTS idx_docs_user_type ON documents(user_id, type, date);
+CREATE INDEX IF NOT EXISTS idx_items_user ON items(user_id);
+CREATE INDEX IF NOT EXISTS idx_parties_user ON parties(user_id, type);
+CREATE INDEX IF NOT EXISTS idx_payments_doc ON payments(document_id);
+CREATE INDEX IF NOT EXISTS idx_docitems_doc ON document_items(document_id);
+`;
 
-export function tx(fn) {
-  db.exec('BEGIN');
-  try { const r = fn(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; }
+// Columns added after the first release. Each is attempted once; "duplicate column" means it already exists.
+const MIGRATIONS = [
+  'ALTER TABLE users ADD COLUMN is_superadmin INTEGER DEFAULT 0',
+  'ALTER TABLE users ADD COLUMN disabled INTEGER DEFAULT 0',
+  'ALTER TABLE users ADD COLUMN owner_id INTEGER',
+  "ALTER TABLE users ADD COLUMN role TEXT DEFAULT 'owner'",
+  'ALTER TABLE documents ADD COLUMN share_token TEXT',
+  "ALTER TABLE companies ADD COLUMN doc_settings TEXT DEFAULT '{}'",
+  "ALTER TABLE companies ADD COLUMN gst_scheme TEXT DEFAULT ''",
+  "ALTER TABLE companies ADD COLUMN logo TEXT DEFAULT ''",
+];
+
+if (!remote && dbFile !== ':memory:') await client.execute('PRAGMA journal_mode = WAL');
+await client.executeMultiple(SCHEMA);
+for (const sql of MIGRATIONS) {
+  try { await client.execute(sql); } catch (e) { if (!/duplicate column/i.test(String(e.message))) throw e; }
 }
+await client.execute('CREATE INDEX IF NOT EXISTS idx_docs_share ON documents(share_token)');

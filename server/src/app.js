@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { db, tx } from './db.js';
+import { db, dbKind, tx } from './db.js';
 import { DOC_TYPES, computeTotals, fiscalYear, r2 } from './gst.js';
 
 if (process.env.NODE_ENV === 'production' && !process.env.JWT_SECRET) throw new Error('JWT_SECRET must be set in production');
@@ -36,51 +36,51 @@ const recordFailure = (key) => {
   else f.count++;
 };
 
-const wrap = (fn) => (req, res) => {
-  try { const r = fn(req, res); if (r !== undefined && !res.headersSent) res.json(r); }
-  catch (e) { console.error(e); res.status(e.status || 500).json({ error: e.message || 'Server error' }); }
+const wrap = (fn) => async (req, res) => {
+  try { const r = await fn(req, res); if (r !== undefined && !res.headersSent) res.json(r); }
+  catch (e) { if (!e.status || e.status >= 500) console.error(e); res.status(e.status || 500).json({ error: e.message || 'Server error' }); }
 };
 const bad = (msg, status = 400) => Object.assign(new Error(msg), { status });
 const today = () => new Date().toISOString().slice(0, 10);
 
-app.get('/api/health', (req, res) => res.json({ ok: true }));
+app.get('/api/health', (req, res) => res.json({ ok: true, db: dbKind }));
 
 // ---------- auth ----------
 const sign = (u) => jwt.sign({ id: u.id }, SECRET, { expiresIn: '7d' });
 const publicUser = (u) => ({ id: u.id, name: u.name, email: u.email });
 
-app.post('/api/auth/register', wrap((req) => {
+app.post('/api/auth/register', wrap(async (req) => {
   const { name, email, password, company } = req.body;
   if (!name || !email || !password) throw bad('Name, email and password are required');
   if (password.length < 6) throw bad('Password must be at least 6 characters');
-  if (db.prepare('SELECT 1 FROM users WHERE email=?').get(email.toLowerCase())) throw bad('Email already registered', 409);
-  const id = tx(() => {
-    const r = db.prepare('INSERT INTO users(name,email,password_hash) VALUES(?,?,?)').run(name, email.toLowerCase(), bcrypt.hashSync(password, 10));
-    db.prepare('INSERT INTO companies(user_id,name) VALUES(?,?)').run(r.lastInsertRowid, company || name);
+  if (await db.prepare('SELECT 1 FROM users WHERE email=?').get(email.toLowerCase())) throw bad('Email already registered', 409);
+  const id = await tx(async () => {
+    const r = await db.prepare('INSERT INTO users(name,email,password_hash) VALUES(?,?,?)').run(name, email.toLowerCase(), bcrypt.hashSync(password, 10));
+    await db.prepare('INSERT INTO companies(user_id,name) VALUES(?,?)').run(r.lastInsertRowid, company || name);
     return Number(r.lastInsertRowid);
   });
-  const u = db.prepare('SELECT * FROM users WHERE id=?').get(id);
+  const u = await db.prepare('SELECT * FROM users WHERE id=?').get(id);
   return { token: sign(u), user: publicUser(u) };
 }));
 
-app.post('/api/auth/login', wrap((req) => {
+app.post('/api/auth/login', wrap(async (req) => {
   const { email, password } = req.body;
   const key = throttleKey(req);
   if (throttled(key)) throw bad('Too many failed attempts. Try again in 15 minutes.', 429);
-  const u = db.prepare('SELECT * FROM users WHERE email=?').get(String(email || '').toLowerCase());
+  const u = await db.prepare('SELECT * FROM users WHERE email=?').get(String(email || '').toLowerCase());
   if (!u || !bcrypt.compareSync(String(password || ''), u.password_hash)) { recordFailure(key); throw bad('Invalid email or password', 401); }
   failures.delete(key);
   if (u.disabled) throw bad('This account is suspended. Please contact support.', 403);
   return { token: sign(u), user: publicUser(u) };
 }));
 
-app.get('/api/public/:token', wrap((req) => {
-  const d = db.prepare('SELECT * FROM documents WHERE share_token=?').get(String(req.params.token));
+app.get('/api/public/:token', wrap(async (req) => {
+  const d = await db.prepare('SELECT * FROM documents WHERE share_token=?').get(String(req.params.token));
   if (!d) throw bad('This link is invalid or has been turned off', 404);
-  d.items = db.prepare('SELECT * FROM document_items WHERE document_id=? ORDER BY id').all(d.id);
+  d.items = await db.prepare('SELECT * FROM document_items WHERE document_id=? ORDER BY id').all(d.id);
   d.payments = [];
   const { user_id, ...rest } = d;
-  const co = company(user_id);
+  const co = await company(user_id);
   return { ...rest, user_id: undefined, company: { name: co.name, gstin: co.gstin, address: co.address, city: co.city, state: co.state, pincode: co.pincode, phone: co.phone, email: co.email, bank_details: co.bank_details, logo: co.logo, gst_scheme: co.gst_scheme } };
 }));
 
@@ -96,10 +96,10 @@ function allowed(role, method, path) {
   if (method === 'DELETE') return false;
   return true;
 }
-const auth = (req, res, next) => {
+const auth = async (req, res, next) => {
   try {
     const t = (req.headers.authorization || '').replace('Bearer ', '');
-    const u = db.prepare('SELECT * FROM users WHERE id=?').get(jwt.verify(t, SECRET).id);
+    const u = await db.prepare('SELECT * FROM users WHERE id=?').get(jwt.verify(t, SECRET).id);
     if (!u) throw new Error();
     req.userId = u.id; req.role = u.owner_id ? u.role : 'owner'; req.uid = u.owner_id || u.id; req.superadmin = !!u.is_superadmin; req.suspended = !!u.disabled;
   } catch { return res.status(401).json({ error: 'Please log in' }); }
@@ -109,12 +109,12 @@ const auth = (req, res, next) => {
 };
 app.use('/api', auth);
 
-app.get('/api/me', wrap((req) => ({
-  user: { ...publicUser(db.prepare('SELECT * FROM users WHERE id=?').get(req.userId)), role: req.role, superadmin: req.superadmin },
-  company: db.prepare('SELECT * FROM companies WHERE user_id=?').get(req.uid),
+app.get('/api/me', wrap(async (req) => ({
+  user: { ...publicUser(await db.prepare('SELECT * FROM users WHERE id=?').get(req.userId)), role: req.role, superadmin: req.superadmin },
+  company: await db.prepare('SELECT * FROM companies WHERE user_id=?').get(req.uid),
 })));
 
-app.put('/api/company', wrap((req) => {
+app.put('/api/company', wrap(async (req) => {
   const f = ['name', 'gstin', 'address', 'city', 'state', 'pincode', 'phone', 'email', 'bank_details', 'terms', 'gst_scheme', 'logo'];
   const b = req.body;
   if (b.gst_scheme && !['gst', 'composition', 'nongst'].includes(b.gst_scheme)) throw bad('Invalid GST scheme');
@@ -131,63 +131,63 @@ app.put('/api/company', wrap((req) => {
     if (due !== '' && (!Number.isInteger(due) || due < 0 || due > 365)) throw bad('Due days must be between 0 and 365');
     clean[type] = { prefix, next, due_days: due, terms: String(v.terms || '') };
   }
-  db.prepare(`UPDATE companies SET ${f.map((k) => k + '=?').join(',')}, doc_settings=? WHERE user_id=?`).run(...f.map((k) => String(b[k] ?? '')), JSON.stringify(clean), req.uid);
-  return db.prepare('SELECT * FROM companies WHERE user_id=?').get(req.uid);
+  await db.prepare(`UPDATE companies SET ${f.map((k) => k + '=?').join(',')}, doc_settings=? WHERE user_id=?`).run(...f.map((k) => String(b[k] ?? '')), JSON.stringify(clean), req.uid);
+  return await db.prepare('SELECT * FROM companies WHERE user_id=?').get(req.uid);
 }));
 
-app.put('/api/account', wrap((req) => {
+app.put('/api/account', wrap(async (req) => {
   if (!String(req.body.name || '').trim()) throw bad('Name required');
-  db.prepare('UPDATE users SET name=? WHERE id=?').run(String(req.body.name).trim(), req.userId);
+  await db.prepare('UPDATE users SET name=? WHERE id=?').run(String(req.body.name).trim(), req.userId);
   return { ok: true };
 }));
-app.post('/api/account/password', wrap((req) => {
-  const u = db.prepare('SELECT * FROM users WHERE id=?').get(req.userId);
+app.post('/api/account/password', wrap(async (req) => {
+  const u = await db.prepare('SELECT * FROM users WHERE id=?').get(req.userId);
   if (!bcrypt.compareSync(req.body.current || '', u.password_hash)) throw bad('Current password is incorrect');
   if (String(req.body.next || '').length < 6) throw bad('New password must be at least 6 characters');
-  db.prepare('UPDATE users SET password_hash=? WHERE id=?').run(bcrypt.hashSync(req.body.next, 10), req.userId);
+  await db.prepare('UPDATE users SET password_hash=? WHERE id=?').run(bcrypt.hashSync(req.body.next, 10), req.userId);
   return { ok: true };
 }));
 
 // ---------- platform super admin ----------
 // Created at startup from SUPERADMIN_EMAIL / SUPERADMIN_PASSWORD (never from the public signup).
-export function ensureSuperAdmin() {
+export async function ensureSuperAdmin() {
   const email = String(process.env.SUPERADMIN_EMAIL || '').trim().toLowerCase();
   const password = process.env.SUPERADMIN_PASSWORD || '';
   if (!email || !password) return;
   if (password.length < 8) { console.warn('SUPERADMIN_PASSWORD must be at least 8 characters; super admin not created.'); return; }
-  const existing = db.prepare('SELECT * FROM users WHERE email=?').get(email);
+  const existing = await db.prepare('SELECT * FROM users WHERE email=?').get(email);
   if (existing) {
-    if (!existing.is_superadmin) db.prepare('UPDATE users SET is_superadmin=1 WHERE id=?').run(existing.id);
+    if (!existing.is_superadmin) await db.prepare('UPDATE users SET is_superadmin=1 WHERE id=?').run(existing.id);
     return;
   }
-  tx(() => {
-    const r = db.prepare('INSERT INTO users(name,email,password_hash,is_superadmin) VALUES(?,?,?,1)').run('Platform Admin', email, bcrypt.hashSync(password, 10));
-    db.prepare("INSERT INTO companies(user_id,name,gst_scheme) VALUES(?,?,'nongst')").run(r.lastInsertRowid, 'Platform admin');
+  await tx(async () => {
+    const r = await db.prepare('INSERT INTO users(name,email,password_hash,is_superadmin) VALUES(?,?,?,1)').run('Platform Admin', email, bcrypt.hashSync(password, 10));
+    await db.prepare("INSERT INTO companies(user_id,name,gst_scheme) VALUES(?,?,'nongst')").run(r.lastInsertRowid, 'Platform admin');
   });
   console.log(`Super admin created: ${email}`);
 }
-ensureSuperAdmin();
+await ensureSuperAdmin();
 
 const needSuper = (req) => { if (!req.superadmin) throw bad('Super admin access required', 403); };
-app.get('/api/admin/stats', wrap((req) => {
+app.get('/api/admin/stats', wrap(async (req) => {
   needSuper(req);
-  const c = (sql, ...a) => db.prepare(sql).get(...a).v;
+  const c = async (sql, ...a) => (await db.prepare(sql).get(...a)).v;
   const d30 = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10), d7 = new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10);
   return {
-    businesses: c('SELECT COUNT(*) v FROM users WHERE owner_id IS NULL AND is_superadmin=0'),
-    teamMembers: c('SELECT COUNT(*) v FROM users WHERE owner_id IS NOT NULL'),
-    suspended: c('SELECT COUNT(*) v FROM users WHERE owner_id IS NULL AND is_superadmin=0 AND disabled=1'),
-    invoices: c("SELECT COUNT(*) v FROM documents WHERE type='invoice'"),
-    documents: c('SELECT COUNT(*) v FROM documents'),
-    invoiceValue: r2(c("SELECT COALESCE(SUM(total),0) v FROM documents WHERE type='invoice'")),
-    activeLast30: c('SELECT COUNT(DISTINCT user_id) v FROM documents WHERE date>=?', d30),
-    signupsLast7: c('SELECT COUNT(*) v FROM users WHERE owner_id IS NULL AND is_superadmin=0 AND date(created_at)>=?', d7),
+    businesses: await c('SELECT COUNT(*) v FROM users WHERE owner_id IS NULL AND is_superadmin=0'),
+    teamMembers: await c('SELECT COUNT(*) v FROM users WHERE owner_id IS NOT NULL'),
+    suspended: await c('SELECT COUNT(*) v FROM users WHERE owner_id IS NULL AND is_superadmin=0 AND disabled=1'),
+    invoices: await c("SELECT COUNT(*) v FROM documents WHERE type='invoice'"),
+    documents: await c('SELECT COUNT(*) v FROM documents'),
+    invoiceValue: r2(await c("SELECT COALESCE(SUM(total),0) v FROM documents WHERE type='invoice'")),
+    activeLast30: await c('SELECT COUNT(DISTINCT user_id) v FROM documents WHERE date>=?', d30),
+    signupsLast7: await c('SELECT COUNT(*) v FROM users WHERE owner_id IS NULL AND is_superadmin=0 AND date(created_at)>=?', d7),
   };
 }));
-app.get('/api/admin/businesses', wrap((req) => {
+app.get('/api/admin/businesses', wrap(async (req) => {
   needSuper(req);
   const q = `%${req.query.q || ''}%`;
-  return db.prepare(`SELECT u.id, u.name owner_name, u.email, u.disabled, u.created_at, c.name company, c.gstin, c.state, c.gst_scheme,
+  return await db.prepare(`SELECT u.id, u.name owner_name, u.email, u.disabled, u.created_at, c.name company, c.gstin, c.state, c.gst_scheme,
       (SELECT COUNT(*) FROM users t WHERE t.owner_id=u.id) team,
       (SELECT COUNT(*) FROM documents d WHERE d.user_id=u.id) documents,
       (SELECT MAX(d.date) FROM documents d WHERE d.user_id=u.id) last_activity
@@ -195,96 +195,96 @@ app.get('/api/admin/businesses', wrap((req) => {
     WHERE u.owner_id IS NULL AND u.is_superadmin=0 AND (u.email LIKE ? OR u.name LIKE ? OR c.name LIKE ? OR c.gstin LIKE ?)
     ORDER BY u.id DESC`).all(q, q, q, q);
 }));
-const adminTarget = (req) => {
+const adminTarget = async (req) => {
   needSuper(req);
-  const u = db.prepare('SELECT * FROM users WHERE id=?').get(req.params.id);
+  const u = await db.prepare('SELECT * FROM users WHERE id=?').get(req.params.id);
   if (!u || u.is_superadmin) throw bad('User not found', 404);
   return u;
 };
-app.post('/api/admin/businesses/:id/suspend', wrap((req) => {
-  const u = adminTarget(req);
+app.post('/api/admin/businesses/:id/suspend', wrap(async (req) => {
+  const u = await adminTarget(req);
   if (u.owner_id) throw bad('Pick the business owner account', 400);
   const flag = req.body.suspended ? 1 : 0;
-  db.prepare('UPDATE users SET disabled=? WHERE id=? OR owner_id=?').run(flag, u.id, u.id);
+  await db.prepare('UPDATE users SET disabled=? WHERE id=? OR owner_id=?').run(flag, u.id, u.id);
   return { ok: true, suspended: !!flag };
 }));
-app.post('/api/admin/users/:id/reset-password', wrap((req) => {
-  const u = adminTarget(req);
+app.post('/api/admin/users/:id/reset-password', wrap(async (req) => {
+  const u = await adminTarget(req);
   const pw = String(req.body.password || '');
   if (pw.length < 8) throw bad('Temporary password must be at least 8 characters');
-  db.prepare('UPDATE users SET password_hash=? WHERE id=?').run(bcrypt.hashSync(pw, 10), u.id);
+  await db.prepare('UPDATE users SET password_hash=? WHERE id=?').run(bcrypt.hashSync(pw, 10), u.id);
   return { ok: true };
 }));
 
 // ---------- team ----------
-app.get('/api/users', wrap((req) => db.prepare("SELECT id,name,email,CASE WHEN owner_id IS NULL THEN 'owner' ELSE role END role,created_at FROM users WHERE id=? OR owner_id=? ORDER BY owner_id IS NOT NULL, id").all(req.uid, req.uid)));
-app.post('/api/users', wrap((req) => {
+app.get('/api/users', wrap(async (req) => await db.prepare("SELECT id,name,email,CASE WHEN owner_id IS NULL THEN 'owner' ELSE role END role,created_at FROM users WHERE id=? OR owner_id=? ORDER BY owner_id IS NOT NULL, id").all(req.uid, req.uid)));
+app.post('/api/users', wrap(async (req) => {
   const { name, email, password, role } = req.body;
   if (!name || !email || !password) throw bad('Name, email and password are required');
   if (!ROLES.includes(role)) throw bad('Invalid role');
   if (role === 'admin' && req.role !== 'owner') throw bad('Only the owner can add admins', 403);
   if (password.length < 6) throw bad('Password must be at least 6 characters');
-  if (db.prepare('SELECT 1 FROM users WHERE email=?').get(email.toLowerCase())) throw bad('Email already registered', 409);
-  const r = db.prepare('INSERT INTO users(name,email,password_hash,owner_id,role) VALUES(?,?,?,?,?)').run(name, email.toLowerCase(), bcrypt.hashSync(password, 10), req.uid, role);
+  if (await db.prepare('SELECT 1 FROM users WHERE email=?').get(email.toLowerCase())) throw bad('Email already registered', 409);
+  const r = await db.prepare('INSERT INTO users(name,email,password_hash,owner_id,role) VALUES(?,?,?,?,?)').run(name, email.toLowerCase(), bcrypt.hashSync(password, 10), req.uid, role);
   return { id: Number(r.lastInsertRowid), name, email: email.toLowerCase(), role };
 }));
-const teamMember = (req) => {
-  const m = db.prepare('SELECT * FROM users WHERE id=? AND owner_id=?').get(req.params.id, req.uid);
+const teamMember = async (req) => {
+  const m = await db.prepare('SELECT * FROM users WHERE id=? AND owner_id=?').get(req.params.id, req.uid);
   if (!m) throw bad('Team member not found', 404);
   if ((m.role === 'admin' || req.body.role === 'admin') && req.role !== 'owner') throw bad('Only the owner can manage admins', 403);
   return m;
 };
-app.patch('/api/users/:id', wrap((req) => {
-  const m = teamMember(req);
+app.patch('/api/users/:id', wrap(async (req) => {
+  const m = await teamMember(req);
   if (!ROLES.includes(req.body.role)) throw bad('Invalid role');
-  db.prepare('UPDATE users SET role=? WHERE id=?').run(req.body.role, m.id);
+  await db.prepare('UPDATE users SET role=? WHERE id=?').run(req.body.role, m.id);
   return { ok: true };
 }));
-app.delete('/api/users/:id', wrap((req) => { const m = teamMember(req); db.prepare('DELETE FROM users WHERE id=?').run(m.id); return { ok: true }; }));
+app.delete('/api/users/:id', wrap(async (req) => { const m = await teamMember(req); await db.prepare('DELETE FROM users WHERE id=?').run(m.id); return { ok: true }; }));
 
 // ---------- parties ----------
 const partyFields = ['name', 'contact_person', 'gstin', 'phone', 'email', 'address', 'city', 'state'];
-const partyBalance = (uid, p) => {
+const partyBalance = async (uid, p) => {
   const sales = p.type === 'customer';
-  const main = db.prepare(`SELECT COALESCE(SUM(total-paid),0) v FROM documents WHERE user_id=? AND party_id=? AND type=?`).get(uid, p.id, sales ? 'invoice' : 'purchase_bill').v;
-  const note = db.prepare(`SELECT COALESCE(SUM(total),0) v FROM documents WHERE user_id=? AND party_id=? AND type=?`).get(uid, p.id, sales ? 'credit_note' : 'debit_note').v;
+  const main = (await db.prepare(`SELECT COALESCE(SUM(total-paid),0) v FROM documents WHERE user_id=? AND party_id=? AND type=?`).get(uid, p.id, sales ? 'invoice' : 'purchase_bill')).v;
+  const note = (await db.prepare(`SELECT COALESCE(SUM(total),0) v FROM documents WHERE user_id=? AND party_id=? AND type=?`).get(uid, p.id, sales ? 'credit_note' : 'debit_note')).v;
   return r2(main - note);
 };
-app.get('/api/parties', wrap((req) => {
+app.get('/api/parties', wrap(async (req) => {
   const { type, q } = req.query;
   const like = `%${q || ''}%`;
-  const rows = db.prepare(`SELECT * FROM parties WHERE user_id=? AND type=? AND (name LIKE ? OR gstin LIKE ? OR phone LIKE ?) ORDER BY name`)
+  const rows = await db.prepare(`SELECT * FROM parties WHERE user_id=? AND type=? AND (name LIKE ? OR gstin LIKE ? OR phone LIKE ?) ORDER BY name`)
     .all(req.uid, type === 'vendor' ? 'vendor' : 'customer', like, like, like);
-  return rows.map((p) => ({ ...p, balance: partyBalance(req.uid, p) }));
+  return Promise.all(rows.map(async (p) => ({ ...p, balance: await partyBalance(req.uid, p) })));
 }));
-app.post('/api/parties', wrap((req) => {
+app.post('/api/parties', wrap(async (req) => {
   const b = req.body;
   if (!b.name || !['customer', 'vendor'].includes(b.type)) throw bad('Name and valid type required');
-  const r = db.prepare(`INSERT INTO parties(user_id,type,${partyFields.join(',')}) VALUES(?,?,${partyFields.map(() => '?').join(',')})`)
+  const r = await db.prepare(`INSERT INTO parties(user_id,type,${partyFields.join(',')}) VALUES(?,?,${partyFields.map(() => '?').join(',')})`)
     .run(req.uid, b.type, ...partyFields.map((k) => String(b[k] ?? '')));
-  return db.prepare('SELECT * FROM parties WHERE id=?').get(r.lastInsertRowid);
+  return await db.prepare('SELECT * FROM parties WHERE id=?').get(r.lastInsertRowid);
 }));
-app.put('/api/parties/:id', wrap((req) => {
+app.put('/api/parties/:id', wrap(async (req) => {
   const b = req.body;
   if (!b.name) throw bad('Name required');
-  db.prepare(`UPDATE parties SET ${partyFields.map((k) => k + '=?').join(',')} WHERE id=? AND user_id=?`)
+  await db.prepare(`UPDATE parties SET ${partyFields.map((k) => k + '=?').join(',')} WHERE id=? AND user_id=?`)
     .run(...partyFields.map((k) => String(b[k] ?? '')), req.params.id, req.uid);
-  return db.prepare('SELECT * FROM parties WHERE id=?').get(req.params.id);
+  return await db.prepare('SELECT * FROM parties WHERE id=?').get(req.params.id);
 }));
-app.delete('/api/parties/:id', wrap((req) => {
-  if (db.prepare('SELECT 1 FROM documents WHERE party_id=? AND user_id=?').get(req.params.id, req.uid)) throw bad('Party has documents and cannot be deleted', 409);
-  db.prepare('DELETE FROM parties WHERE id=? AND user_id=?').run(req.params.id, req.uid);
+app.delete('/api/parties/:id', wrap(async (req) => {
+  if (await db.prepare('SELECT 1 FROM documents WHERE party_id=? AND user_id=?').get(req.params.id, req.uid)) throw bad('Party has documents and cannot be deleted', 409);
+  await db.prepare('DELETE FROM parties WHERE id=? AND user_id=?').run(req.params.id, req.uid);
   return { ok: true };
 }));
 
-app.get('/api/parties/:id/statement', wrap((req) => {
-  const p = db.prepare('SELECT * FROM parties WHERE id=? AND user_id=?').get(req.params.id, req.uid);
+app.get('/api/parties/:id/statement', wrap(async (req) => {
+  const p = await db.prepare('SELECT * FROM parties WHERE id=? AND user_id=?').get(req.params.id, req.uid);
   if (!p) throw bad('Party not found', 404);
   const { from, to } = range(req);
   const sales = p.type === 'customer';
   const [main, note] = sales ? ['invoice', 'credit_note'] : ['purchase_bill', 'debit_note'];
-  const docs = db.prepare(`SELECT id,type,number,date,total FROM documents WHERE user_id=? AND party_id=? AND type IN (?,?)`).all(req.uid, p.id, main, note);
-  const pays = db.prepare(`SELECT p.id,p.date,p.amount,p.mode,p.reference,d.number,d.id doc_id FROM payments p JOIN documents d ON d.id=p.document_id WHERE p.user_id=? AND d.party_id=?`).all(req.uid, p.id);
+  const docs = await db.prepare(`SELECT id,type,number,date,total FROM documents WHERE user_id=? AND party_id=? AND type IN (?,?)`).all(req.uid, p.id, main, note);
+  const pays = await db.prepare(`SELECT p.id,p.date,p.amount,p.mode,p.reference,d.number,d.id doc_id FROM payments p JOIN documents d ON d.id=p.document_id WHERE p.user_id=? AND d.party_id=?`).all(req.uid, p.id);
   // positive = increases what the party owes (customer) / what you owe (vendor)
   const all = [
     ...docs.map((d) => ({ date: d.date, ord: 0, id: d.id, kind: d.type === main ? (sales ? 'Invoice' : 'Purchase bill') : (sales ? 'Credit note' : 'Debit note'), ref: d.number, doc_id: d.id, doc_type: d.type, debit: d.type === main ? d.total : 0, credit: d.type === main ? 0 : d.total })),
@@ -293,59 +293,59 @@ app.get('/api/parties/:id/statement', wrap((req) => {
   let bal = r2(all.filter((e) => e.date < from).reduce((s, e) => s + e.debit - e.credit, 0));
   const opening = bal;
   const rows = all.filter((e) => e.date >= from && e.date <= to).map((e) => { bal = r2(bal + e.debit - e.credit); return { ...e, balance: bal }; });
-  return { party: p, opening, closing: bal, rows, totalDebit: r2(rows.reduce((s, e) => s + e.debit, 0)), totalCredit: r2(rows.reduce((s, e) => s + e.credit, 0)), company: company(req.uid) };
+  return { party: p, opening, closing: bal, rows, totalDebit: r2(rows.reduce((s, e) => s + e.debit, 0)), totalCredit: r2(rows.reduce((s, e) => s + e.credit, 0)), company: await company(req.uid) };
 }));
 
 // ---------- items ----------
 const itemFields = ['name', 'description', 'hsn', 'unit'];
 const unitOr = (b) => (String(b.unit || '').trim() || 'NOS');
 const itemNums = ['sale_price', 'purchase_price', 'gst_rate', 'stock', 'min_stock'];
-app.get('/api/items', wrap((req) => {
+app.get('/api/items', wrap(async (req) => {
   const q = `%${req.query.q || ''}%`;
-  return db.prepare('SELECT * FROM items WHERE user_id=? AND (name LIKE ? OR hsn LIKE ?) ORDER BY name').all(req.uid, q, q);
+  return await db.prepare('SELECT * FROM items WHERE user_id=? AND (name LIKE ? OR hsn LIKE ?) ORDER BY name').all(req.uid, q, q);
 }));
-app.post('/api/items', wrap((req) => {
+app.post('/api/items', wrap(async (req) => {
   const b = req.body;
   if (!b.name) throw bad('Item name required');
   const cols = [...itemFields, ...itemNums, 'track_stock'];
   const vals = [...itemFields.map((k) => (k === 'unit' ? unitOr(b) : String(b[k] ?? ''))), ...itemNums.map((k) => Number(b[k]) || 0), b.track_stock === false ? 0 : 1];
-  const r = db.prepare(`INSERT INTO items(user_id,${cols.join(',')}) VALUES(?,${cols.map(() => '?').join(',')})`).run(req.uid, ...vals);
-  return db.prepare('SELECT * FROM items WHERE id=?').get(r.lastInsertRowid);
+  const r = await db.prepare(`INSERT INTO items(user_id,${cols.join(',')}) VALUES(?,${cols.map(() => '?').join(',')})`).run(req.uid, ...vals);
+  return await db.prepare('SELECT * FROM items WHERE id=?').get(r.lastInsertRowid);
 }));
-app.put('/api/items/:id', wrap((req) => {
+app.put('/api/items/:id', wrap(async (req) => {
   const b = req.body;
   if (!b.name) throw bad('Item name required');
   const cols = [...itemFields, ...itemNums, 'track_stock'];
   const vals = [...itemFields.map((k) => (k === 'unit' ? unitOr(b) : String(b[k] ?? ''))), ...itemNums.map((k) => Number(b[k]) || 0), b.track_stock === false || b.track_stock === 0 ? 0 : 1];
-  db.prepare(`UPDATE items SET ${cols.map((k) => k + '=?').join(',')} WHERE id=? AND user_id=?`).run(...vals, req.params.id, req.uid);
-  return db.prepare('SELECT * FROM items WHERE id=?').get(req.params.id);
+  await db.prepare(`UPDATE items SET ${cols.map((k) => k + '=?').join(',')} WHERE id=? AND user_id=?`).run(...vals, req.params.id, req.uid);
+  return await db.prepare('SELECT * FROM items WHERE id=?').get(req.params.id);
 }));
-app.delete('/api/items/:id', wrap((req) => {
-  db.prepare('DELETE FROM items WHERE id=? AND user_id=?').run(req.params.id, req.uid);
+app.delete('/api/items/:id', wrap(async (req) => {
+  await db.prepare('DELETE FROM items WHERE id=? AND user_id=?').run(req.params.id, req.uid);
   return { ok: true };
 }));
 
 // ---------- documents ----------
-const company = (uid) => db.prepare('SELECT * FROM companies WHERE user_id=?').get(uid);
+const company = async (uid) => await db.prepare('SELECT * FROM companies WHERE user_id=?').get(uid);
 
 const docSettings = (co) => { try { return JSON.parse(co.doc_settings || '{}'); } catch { return {}; } };
 
-function nextNumber(uid, type, date) {
+async function nextNumber(uid, type, date) {
   let ds = {};
-  try { ds = JSON.parse(company(uid).doc_settings || '{}')[type] || {}; } catch { /* default */ }
+  try { ds = JSON.parse((await company(uid)).doc_settings || '{}')[type] || {}; } catch { /* default */ }
   const prefix = ds.prefix || DOC_TYPES[type].prefix, fy = fiscalYear(date);
   const stem = `${prefix}/${fy}/`;
-  const last = db.prepare(`SELECT number FROM documents WHERE user_id=? AND type=? AND number LIKE ? ORDER BY id DESC LIMIT 1`).get(uid, type, stem + '%');
+  const last = await db.prepare(`SELECT number FROM documents WHERE user_id=? AND type=? AND number LIKE ? ORDER BY id DESC LIMIT 1`).get(uid, type, stem + '%');
   let n = last ? (parseInt(last.number.slice(stem.length), 10) || 0) + 1 : 1;
   n = Math.max(n, ds.next || 1);
-  while (db.prepare('SELECT 1 FROM documents WHERE user_id=? AND type=? AND number=?').get(uid, type, stem + String(n).padStart(4, '0'))) n++;
+  while (await db.prepare('SELECT 1 FROM documents WHERE user_id=? AND type=? AND number=?').get(uid, type, stem + String(n).padStart(4, '0'))) n++;
   return stem + String(n).padStart(4, '0');
 }
 
-function applyStock(lines, sign) {
+async function applyStock(lines, sign) {
   for (const l of lines) {
     if (!l.item_id) continue;
-    db.prepare('UPDATE items SET stock = stock + ? WHERE id=? AND track_stock=1').run(sign * Number(l.qty), l.item_id);
+    await db.prepare('UPDATE items SET stock = stock + ? WHERE id=? AND track_stock=1').run(sign * Number(l.qty), l.item_id);
   }
 }
 
@@ -354,37 +354,37 @@ function statusFor(type, total, paid, prev) {
   return prev || 'open';
 }
 
-function loadDoc(uid, id) {
-  const d = db.prepare('SELECT * FROM documents WHERE id=? AND user_id=?').get(id, uid);
+async function loadDoc(uid, id) {
+  const d = await db.prepare('SELECT * FROM documents WHERE id=? AND user_id=?').get(id, uid);
   if (!d) throw bad('Document not found', 404);
-  d.items = db.prepare('SELECT * FROM document_items WHERE document_id=? ORDER BY id').all(id);
-  d.payments = db.prepare('SELECT * FROM payments WHERE document_id=? ORDER BY date,id').all(id);
-  const pc = d.party_id ? db.prepare('SELECT phone,email FROM parties WHERE id=?').get(d.party_id) : null;
+  d.items = await db.prepare('SELECT * FROM document_items WHERE document_id=? ORDER BY id').all(id);
+  d.payments = await db.prepare('SELECT * FROM payments WHERE document_id=? ORDER BY date,id').all(id);
+  const pc = d.party_id ? await db.prepare('SELECT phone,email FROM parties WHERE id=?').get(d.party_id) : null;
   d.party_phone = pc?.phone || ''; d.party_email = pc?.email || '';
   d.intra = d.igst === 0;
   return d;
 }
 
-function saveDoc(uid, b, existingId) {
+async function saveDoc(uid, b, existingId) {
   const cfg = DOC_TYPES[b.type];
   if (!cfg) throw bad('Invalid document type');
   if (!Array.isArray(b.items) || !b.items.length) throw bad('Add at least one line item');
   if (b.items.some((l) => !String(l.name || '').trim() || !(Number(l.qty) > 0))) throw bad('Every line needs a name and quantity greater than 0');
-  const co = company(uid);
-  const party = b.party_id ? db.prepare('SELECT * FROM parties WHERE id=? AND user_id=?').get(b.party_id, uid) : null;
+  const co = await company(uid);
+  const party = b.party_id ? await db.prepare('SELECT * FROM parties WHERE id=? AND user_id=?').get(b.party_id, uid) : null;
   const date = b.date || today();
   const pos = b.place_of_supply || party?.state || co.state;
   const taxed = !co.gst_scheme || co.gst_scheme === 'gst';
   const t = computeTotals(taxed ? b.items : b.items.map((l) => ({ ...l, gst_rate: 0 })), co.state, pos);
-  return tx(() => {
+  return await tx(async () => {
     let prev = null;
     if (existingId) {
-      prev = loadDoc(uid, existingId);
+      prev = await loadDoc(uid, existingId);
       if (prev.type !== b.type) throw bad('Cannot change document type');
-      applyStock(prev.items, -DOC_TYPES[prev.type].stock);
-      db.prepare('DELETE FROM document_items WHERE document_id=?').run(existingId);
+      await applyStock(prev.items, -DOC_TYPES[prev.type].stock);
+      await db.prepare('DELETE FROM document_items WHERE document_id=?').run(existingId);
     }
-    const number = (b.number && String(b.number).trim()) || prev?.number || nextNumber(uid, b.type, date);
+    const number = (b.number && String(b.number).trim()) || prev?.number || await nextNumber(uid, b.type, date);
     const paid = prev?.paid || 0;
     if (cfg.payable && t.total < paid) throw bad(`Total cannot be less than amount already paid (${paid})`);
     const vals = [number, date, b.due_date || null, party?.id ?? null, party?.name || b.party_name || '', party?.gstin || b.party_gstin || '',
@@ -393,20 +393,20 @@ function saveDoc(uid, b, existingId) {
       b.notes || '', b.terms ?? (docSettings(co)[b.type]?.terms || co.terms) ?? ''];
     let id = existingId;
     if (existingId) {
-      db.prepare(`UPDATE documents SET number=?,date=?,due_date=?,party_id=?,party_name=?,party_gstin=?,party_address=?,place_of_supply=?,status=?,subtotal=?,discount_total=?,taxable=?,cgst=?,sgst=?,igst=?,round_off=?,total=?,notes=?,terms=? WHERE id=? AND user_id=?`)
+      await db.prepare(`UPDATE documents SET number=?,date=?,due_date=?,party_id=?,party_name=?,party_gstin=?,party_address=?,place_of_supply=?,status=?,subtotal=?,discount_total=?,taxable=?,cgst=?,sgst=?,igst=?,round_off=?,total=?,notes=?,terms=? WHERE id=? AND user_id=?`)
         .run(...vals, existingId, uid);
     } else {
-      id = Number(db.prepare(`INSERT INTO documents(user_id,type,number,date,due_date,party_id,party_name,party_gstin,party_address,place_of_supply,status,subtotal,discount_total,taxable,cgst,sgst,igst,round_off,total,notes,terms,ref_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
-        .run(uid, b.type, ...vals, b.ref_id || null).lastInsertRowid);
+      id = Number((await db.prepare(`INSERT INTO documents(user_id,type,number,date,due_date,party_id,party_name,party_gstin,party_address,place_of_supply,status,subtotal,discount_total,taxable,cgst,sgst,igst,round_off,total,notes,terms,ref_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+        .run(uid, b.type, ...vals, b.ref_id || null)).lastInsertRowid);
     }
     const ins = db.prepare('INSERT INTO document_items(document_id,item_id,name,hsn,unit,qty,rate,discount_pct,gst_rate,taxable,tax,total) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)');
-    for (const l of t.lines) ins.run(id, l.item_id || null, l.name, l.hsn || '', l.unit || 'NOS', l.qty, l.rate, l.discount_pct, l.gst_rate, l.taxable, l.tax, l.total);
-    applyStock(t.lines, cfg.stock);
+    for (const l of t.lines) await ins.run(id, l.item_id || null, l.name, l.hsn || '', l.unit || 'NOS', l.qty, l.rate, l.discount_pct, l.gst_rate, l.taxable, l.tax, l.total);
+    await applyStock(t.lines, cfg.stock);
     return id;
   });
 }
 
-app.get('/api/documents', wrap((req) => {
+app.get('/api/documents', wrap(async (req) => {
   const { type, status, party_id, from, to, q } = req.query;
   if (!DOC_TYPES[type]) throw bad('type required');
   let sql = 'SELECT * FROM documents WHERE user_id=? AND type=?';
@@ -416,176 +416,178 @@ app.get('/api/documents', wrap((req) => {
   if (from) { sql += ' AND date>=?'; args.push(from); }
   if (to) { sql += ' AND date<=?'; args.push(to); }
   if (q) { sql += ' AND (number LIKE ? OR party_name LIKE ?)'; args.push(`%${q}%`, `%${q}%`); }
-  return db.prepare(sql + ' ORDER BY date DESC, id DESC').all(...args);
+  return await db.prepare(sql + ' ORDER BY date DESC, id DESC').all(...args);
 }));
-app.get('/api/documents/:id', wrap((req) => ({ ...loadDoc(req.uid, req.params.id), company: company(req.uid) })));
-app.post('/api/documents', wrap((req) => loadDoc(req.uid, saveDoc(req.uid, req.body))));
-app.put('/api/documents/:id', wrap((req) => loadDoc(req.uid, saveDoc(req.uid, req.body, Number(req.params.id)))));
-app.delete('/api/documents/:id', wrap((req) => {
-  const d = loadDoc(req.uid, req.params.id);
-  tx(() => {
-    applyStock(d.items, -DOC_TYPES[d.type].stock);
-    db.prepare('DELETE FROM documents WHERE id=? AND user_id=?').run(d.id, req.uid);
+app.get('/api/documents/:id', wrap(async (req) => ({ ...(await loadDoc(req.uid, req.params.id)), company: await company(req.uid) })));
+app.post('/api/documents', wrap(async (req) => await loadDoc(req.uid, await saveDoc(req.uid, req.body))));
+app.put('/api/documents/:id', wrap(async (req) => await loadDoc(req.uid, await saveDoc(req.uid, req.body, Number(req.params.id)))));
+app.delete('/api/documents/:id', wrap(async (req) => {
+  const d = await loadDoc(req.uid, req.params.id);
+  await tx(async () => {
+    await applyStock(d.items, -DOC_TYPES[d.type].stock);
+    await db.prepare('DELETE FROM payments WHERE document_id=?').run(d.id);
+    await db.prepare('DELETE FROM document_items WHERE document_id=?').run(d.id);
+    await db.prepare('DELETE FROM documents WHERE id=? AND user_id=?').run(d.id, req.uid);
   });
   return { ok: true };
 }));
-app.patch('/api/documents/:id/status', wrap((req) => {
-  const d = loadDoc(req.uid, req.params.id);
+app.patch('/api/documents/:id/status', wrap(async (req) => {
+  const d = await loadDoc(req.uid, req.params.id);
   if (DOC_TYPES[d.type].payable) throw bad('Status follows payments for this document');
-  db.prepare('UPDATE documents SET status=? WHERE id=? AND user_id=?').run(String(req.body.status), d.id, req.uid);
-  return loadDoc(req.uid, d.id);
+  await db.prepare('UPDATE documents SET status=? WHERE id=? AND user_id=?').run(String(req.body.status), d.id, req.uid);
+  return await loadDoc(req.uid, d.id);
 }));
 
 // convert quotation/proforma/challan -> invoice, purchase order -> purchase bill
 const CONVERT = { quotation: 'invoice', proforma: 'invoice', challan: 'invoice', purchase_order: 'purchase_bill' };
-app.post('/api/documents/:id/convert', wrap((req) => {
-  const d = loadDoc(req.uid, req.params.id);
+app.post('/api/documents/:id/convert', wrap(async (req) => {
+  const d = await loadDoc(req.uid, req.params.id);
   const to = CONVERT[d.type];
   if (!to) throw bad('This document cannot be converted');
   if (d.status === 'converted') throw bad('Already converted');
-  const id = saveDoc(req.uid, {
+  const id = await saveDoc(req.uid, {
     type: to, date: today(), party_id: d.party_id, party_name: d.party_name, party_gstin: d.party_gstin, party_address: d.party_address,
     place_of_supply: d.place_of_supply, items: d.items, notes: d.notes, ref_id: d.id,
     due_date: new Date(Date.now() + 15 * 864e5).toISOString().slice(0, 10),
     number: to === 'purchase_bill' ? undefined : undefined,
   });
-  db.prepare("UPDATE documents SET status='converted' WHERE id=?").run(d.id);
-  return loadDoc(req.uid, id);
+  await db.prepare("UPDATE documents SET status='converted' WHERE id=?").run(d.id);
+  return await loadDoc(req.uid, id);
 }));
 
-app.post('/api/documents/:id/share', wrap((req) => {
-  const d = loadDoc(req.uid, req.params.id);
+app.post('/api/documents/:id/share', wrap(async (req) => {
+  const d = await loadDoc(req.uid, req.params.id);
   const token = d.share_token || crypto.randomBytes(16).toString('hex');
-  db.prepare('UPDATE documents SET share_token=? WHERE id=?').run(token, d.id);
+  await db.prepare('UPDATE documents SET share_token=? WHERE id=?').run(token, d.id);
   return { token };
 }));
-app.delete('/api/documents/:id/share', wrap((req) => {
-  const d = loadDoc(req.uid, req.params.id);
-  db.prepare('UPDATE documents SET share_token=NULL WHERE id=?').run(d.id);
+app.delete('/api/documents/:id/share', wrap(async (req) => {
+  const d = await loadDoc(req.uid, req.params.id);
+  await db.prepare('UPDATE documents SET share_token=NULL WHERE id=?').run(d.id);
   return { ok: true };
 }));
 
 // Simulated e-invoice / e-way bill (real GST portal integration needs credentials)
 const rand = (n, set = '0123456789abcdef') => Array.from({ length: n }, () => set[Math.floor(Math.random() * set.length)]).join('');
-app.post('/api/documents/:id/einvoice', wrap((req) => {
-  const d = loadDoc(req.uid, req.params.id);
+app.post('/api/documents/:id/einvoice', wrap(async (req) => {
+  const d = await loadDoc(req.uid, req.params.id);
   if (d.type !== 'invoice') throw bad('Only tax invoices support e-invoice');
-  if (!/^[0-9A-Z]{15}$/.test(company(req.uid).gstin)) throw bad('Add a valid 15-character business GSTIN in Settings first');
-  if (!d.irn) db.prepare('UPDATE documents SET irn=? WHERE id=?').run(rand(64), d.id);
-  return loadDoc(req.uid, d.id);
+  if (!/^[0-9A-Z]{15}$/.test((await company(req.uid)).gstin)) throw bad('Add a valid 15-character business GSTIN in Settings first');
+  if (!d.irn) await db.prepare('UPDATE documents SET irn=? WHERE id=?').run(rand(64), d.id);
+  return await loadDoc(req.uid, d.id);
 }));
-app.post('/api/documents/:id/eway', wrap((req) => {
-  const d = loadDoc(req.uid, req.params.id);
+app.post('/api/documents/:id/eway', wrap(async (req) => {
+  const d = await loadDoc(req.uid, req.params.id);
   if (d.type !== 'invoice') throw bad('Only tax invoices support e-way bill');
   if (d.total < 50000) throw bad('E-way bill is required only for consignment value above ₹50,000');
-  if (!d.eway_no) db.prepare('UPDATE documents SET eway_no=? WHERE id=?').run(rand(12, '0123456789'), d.id);
-  return loadDoc(req.uid, d.id);
+  if (!d.eway_no) await db.prepare('UPDATE documents SET eway_no=? WHERE id=?').run(rand(12, '0123456789'), d.id);
+  return await loadDoc(req.uid, d.id);
 }));
 
 // ---------- payments ----------
-app.post('/api/documents/:id/payments', wrap((req) => {
-  const d = loadDoc(req.uid, req.params.id);
+app.post('/api/documents/:id/payments', wrap(async (req) => {
+  const d = await loadDoc(req.uid, req.params.id);
   if (!DOC_TYPES[d.type].payable) throw bad('Payments apply to invoices and purchase bills only');
   const amount = r2(req.body.amount);
   if (!(amount > 0)) throw bad('Enter a valid amount');
   if (amount > r2(d.total - d.paid) + 0.005) throw bad(`Amount exceeds balance of ${r2(d.total - d.paid)}`);
-  tx(() => {
-    db.prepare('INSERT INTO payments(user_id,document_id,date,amount,mode,reference,notes) VALUES(?,?,?,?,?,?,?)')
+  await tx(async () => {
+    await db.prepare('INSERT INTO payments(user_id,document_id,date,amount,mode,reference,notes) VALUES(?,?,?,?,?,?,?)')
       .run(req.uid, d.id, req.body.date || today(), amount, req.body.mode || 'Cash', req.body.reference || '', req.body.notes || '');
     const paid = r2(d.paid + amount);
-    db.prepare('UPDATE documents SET paid=?, status=? WHERE id=?').run(paid, statusFor(d.type, d.total, paid), d.id);
+    await db.prepare('UPDATE documents SET paid=?, status=? WHERE id=?').run(paid, statusFor(d.type, d.total, paid), d.id);
   });
-  return loadDoc(req.uid, d.id);
+  return await loadDoc(req.uid, d.id);
 }));
-app.delete('/api/payments/:id', wrap((req) => {
-  const p = db.prepare('SELECT * FROM payments WHERE id=? AND user_id=?').get(req.params.id, req.uid);
+app.delete('/api/payments/:id', wrap(async (req) => {
+  const p = await db.prepare('SELECT * FROM payments WHERE id=? AND user_id=?').get(req.params.id, req.uid);
   if (!p) throw bad('Not found', 404);
-  const d = loadDoc(req.uid, p.document_id);
-  tx(() => {
-    db.prepare('DELETE FROM payments WHERE id=?').run(p.id);
+  const d = await loadDoc(req.uid, p.document_id);
+  await tx(async () => {
+    await db.prepare('DELETE FROM payments WHERE id=?').run(p.id);
     const paid = r2(Math.max(0, d.paid - p.amount));
-    db.prepare('UPDATE documents SET paid=?, status=? WHERE id=?').run(paid, statusFor(d.type, d.total, paid), d.id);
+    await db.prepare('UPDATE documents SET paid=?, status=? WHERE id=?').run(paid, statusFor(d.type, d.total, paid), d.id);
   });
-  return loadDoc(req.uid, d.id);
+  return await loadDoc(req.uid, d.id);
 }));
-app.get('/api/payments', wrap((req) => db.prepare(`
+app.get('/api/payments', wrap(async (req) => await db.prepare(`
   SELECT p.*, d.number, d.type, d.party_name FROM payments p JOIN documents d ON d.id=p.document_id
   WHERE p.user_id=? ORDER BY p.date DESC, p.id DESC`).all(req.uid)));
 
 // ---------- expenses ----------
-app.get('/api/expenses', wrap((req) => db.prepare('SELECT * FROM expenses WHERE user_id=? ORDER BY date DESC, id DESC').all(req.uid)));
-app.post('/api/expenses', wrap((req) => {
+app.get('/api/expenses', wrap(async (req) => await db.prepare('SELECT * FROM expenses WHERE user_id=? ORDER BY date DESC, id DESC').all(req.uid)));
+app.post('/api/expenses', wrap(async (req) => {
   const b = req.body, amount = r2(b.amount);
   if (!(amount > 0)) throw bad('Enter a valid amount');
   const gst = r2(b.gst_amount || 0);
   if (gst < 0 || gst > amount) throw bad('GST amount cannot exceed the total');
-  const r = db.prepare('INSERT INTO expenses(user_id,date,category,payee,amount,gst_amount,mode,notes) VALUES(?,?,?,?,?,?,?,?)')
+  const r = await db.prepare('INSERT INTO expenses(user_id,date,category,payee,amount,gst_amount,mode,notes) VALUES(?,?,?,?,?,?,?,?)')
     .run(req.uid, b.date || today(), b.category || 'General', b.payee || '', amount, gst, b.mode || 'Cash', b.notes || '');
-  return db.prepare('SELECT * FROM expenses WHERE id=?').get(r.lastInsertRowid);
+  return await db.prepare('SELECT * FROM expenses WHERE id=?').get(r.lastInsertRowid);
 }));
-app.delete('/api/expenses/:id', wrap((req) => { db.prepare('DELETE FROM expenses WHERE id=? AND user_id=?').run(req.params.id, req.uid); return { ok: true }; }));
+app.delete('/api/expenses/:id', wrap(async (req) => { await db.prepare('DELETE FROM expenses WHERE id=? AND user_id=?').run(req.params.id, req.uid); return { ok: true }; }));
 
 // ---------- reports ----------
 const range = (req) => ({ from: req.query.from || '0000-01-01', to: req.query.to || '9999-12-31' });
-const sum = (uid, type, col, from, to) => db.prepare(`SELECT COALESCE(SUM(${col}),0) v FROM documents WHERE user_id=? AND type=? AND date BETWEEN ? AND ?`).get(uid, type, from, to).v;
+const sum = async (uid, type, col, from, to) => (await db.prepare(`SELECT COALESCE(SUM(${col}),0) v FROM documents WHERE user_id=? AND type=? AND date BETWEEN ? AND ?`).get(uid, type, from, to)).v;
 
-app.get('/api/reports/dashboard', wrap((req) => {
+app.get('/api/reports/dashboard', wrap(async (req) => {
   const uid = req.uid, now = new Date();
   const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().slice(0, 10);
-  const recv = db.prepare(`SELECT COALESCE(SUM(total-paid),0) v FROM documents WHERE user_id=? AND type='invoice'`).get(uid).v
-    - db.prepare(`SELECT COALESCE(SUM(total),0) v FROM documents WHERE user_id=? AND type='credit_note'`).get(uid).v;
-  const pay = db.prepare(`SELECT COALESCE(SUM(total-paid),0) v FROM documents WHERE user_id=? AND type='purchase_bill'`).get(uid).v
-    - db.prepare(`SELECT COALESCE(SUM(total),0) v FROM documents WHERE user_id=? AND type='debit_note'`).get(uid).v;
-  const overdue = db.prepare(`SELECT COUNT(*) c, COALESCE(SUM(total-paid),0) v FROM documents WHERE user_id=? AND type='invoice' AND status!='paid' AND due_date IS NOT NULL AND due_date < ?`).get(uid, today());
+  const recv = (await db.prepare(`SELECT COALESCE(SUM(total-paid),0) v FROM documents WHERE user_id=? AND type='invoice'`).get(uid)).v
+    - (await db.prepare(`SELECT COALESCE(SUM(total),0) v FROM documents WHERE user_id=? AND type='credit_note'`).get(uid)).v;
+  const pay = (await db.prepare(`SELECT COALESCE(SUM(total-paid),0) v FROM documents WHERE user_id=? AND type='purchase_bill'`).get(uid)).v
+    - (await db.prepare(`SELECT COALESCE(SUM(total),0) v FROM documents WHERE user_id=? AND type='debit_note'`).get(uid)).v;
+  const overdue = await db.prepare(`SELECT COUNT(*) c, COALESCE(SUM(total-paid),0) v FROM documents WHERE user_id=? AND type='invoice' AND status!='paid' AND due_date IS NOT NULL AND due_date < ?`).get(uid, today());
   const monthly = [];
   for (let i = 5; i >= 0; i--) {
     const s = new Date(now.getFullYear(), now.getMonth() - i, 1), e = new Date(now.getFullYear(), now.getMonth() - i + 1, 0);
     const f = s.toISOString().slice(0, 10), t = e.toISOString().slice(0, 10);
-    monthly.push({ month: s.toLocaleString('en-IN', { month: 'short' }), sales: sum(uid, 'invoice', 'total', f, t), purchases: sum(uid, 'purchase_bill', 'total', f, t) });
+    monthly.push({ month: s.toLocaleString('en-IN', { month: 'short' }), sales: await sum(uid, 'invoice', 'total', f, t), purchases: await sum(uid, 'purchase_bill', 'total', f, t) });
   }
   return {
-    salesThisMonth: sum(uid, 'invoice', 'total', monthStart, '9999-12-31'),
-    purchasesThisMonth: sum(uid, 'purchase_bill', 'total', monthStart, '9999-12-31'),
-    expensesThisMonth: db.prepare('SELECT COALESCE(SUM(amount),0) v FROM expenses WHERE user_id=? AND date>=?').get(uid, monthStart).v,
-    paid90: db.prepare("SELECT COALESCE(SUM(p.amount),0) v FROM payments p JOIN documents d ON d.id=p.document_id WHERE p.user_id=? AND d.type='invoice' AND p.date>=?").get(uid, new Date(Date.now() - 90 * 864e5).toISOString().slice(0, 10)).v,
-    invoiced90: db.prepare("SELECT COALESCE(SUM(total),0) v FROM documents WHERE user_id=? AND type='invoice' AND date>=?").get(uid, new Date(Date.now() - 90 * 864e5).toISOString().slice(0, 10)).v,
-    hasLogo: !!db.prepare('SELECT logo FROM companies WHERE user_id=?').get(uid).logo,
+    salesThisMonth: await sum(uid, 'invoice', 'total', monthStart, '9999-12-31'),
+    purchasesThisMonth: await sum(uid, 'purchase_bill', 'total', monthStart, '9999-12-31'),
+    expensesThisMonth: (await db.prepare('SELECT COALESCE(SUM(amount),0) v FROM expenses WHERE user_id=? AND date>=?').get(uid, monthStart)).v,
+    paid90: (await db.prepare("SELECT COALESCE(SUM(p.amount),0) v FROM payments p JOIN documents d ON d.id=p.document_id WHERE p.user_id=? AND d.type='invoice' AND p.date>=?").get(uid, new Date(Date.now() - 90 * 864e5).toISOString().slice(0, 10))).v,
+    invoiced90: (await db.prepare("SELECT COALESCE(SUM(total),0) v FROM documents WHERE user_id=? AND type='invoice' AND date>=?").get(uid, new Date(Date.now() - 90 * 864e5).toISOString().slice(0, 10))).v,
+    hasLogo: !!(await db.prepare('SELECT logo FROM companies WHERE user_id=?').get(uid)).logo,
     receivable: r2(recv), payable: r2(pay), overdueCount: overdue.c, overdueAmount: r2(overdue.v), monthly,
     counts: {
-      customers: db.prepare("SELECT COUNT(*) c FROM parties WHERE user_id=? AND type='customer'").get(uid).c,
-      vendors: db.prepare("SELECT COUNT(*) c FROM parties WHERE user_id=? AND type='vendor'").get(uid).c,
-      items: db.prepare('SELECT COUNT(*) c FROM items WHERE user_id=?').get(uid).c,
-      invoices: db.prepare("SELECT COUNT(*) c FROM documents WHERE user_id=? AND type='invoice'").get(uid).c,
+      customers: (await db.prepare("SELECT COUNT(*) c FROM parties WHERE user_id=? AND type='customer'").get(uid)).c,
+      vendors: (await db.prepare("SELECT COUNT(*) c FROM parties WHERE user_id=? AND type='vendor'").get(uid)).c,
+      items: (await db.prepare('SELECT COUNT(*) c FROM items WHERE user_id=?').get(uid)).c,
+      invoices: (await db.prepare("SELECT COUNT(*) c FROM documents WHERE user_id=? AND type='invoice'").get(uid)).c,
     },
-    lowStock: db.prepare('SELECT id,name,stock,min_stock,unit FROM items WHERE user_id=? AND track_stock=1 AND stock<=min_stock ORDER BY stock LIMIT 6').all(uid),
-    recent: db.prepare("SELECT id,type,number,party_name,date,total,status FROM documents WHERE user_id=? AND type IN ('invoice','purchase_bill') ORDER BY id DESC LIMIT 6").all(uid),
+    lowStock: await db.prepare('SELECT id,name,stock,min_stock,unit FROM items WHERE user_id=? AND track_stock=1 AND stock<=min_stock ORDER BY stock LIMIT 6').all(uid),
+    recent: await db.prepare("SELECT id,type,number,party_name,date,total,status FROM documents WHERE user_id=? AND type IN ('invoice','purchase_bill') ORDER BY id DESC LIMIT 6").all(uid),
   };
 }));
 
-app.get('/api/reports/gst', wrap((req) => {
+app.get('/api/reports/gst', wrap(async (req) => {
   const { from, to } = range(req), uid = req.uid;
-  const agg = (type) => db.prepare(`SELECT COALESCE(SUM(taxable),0) taxable, COALESCE(SUM(cgst),0) cgst, COALESCE(SUM(sgst),0) sgst, COALESCE(SUM(igst),0) igst, COALESCE(SUM(total),0) total, COUNT(*) count FROM documents WHERE user_id=? AND type=? AND date BETWEEN ? AND ?`).get(uid, type, from, to);
-  const out = { sales: agg('invoice'), creditNotes: agg('credit_note'), purchases: agg('purchase_bill'), debitNotes: agg('debit_note') };
+  const agg = async (type) => await db.prepare(`SELECT COALESCE(SUM(taxable),0) taxable, COALESCE(SUM(cgst),0) cgst, COALESCE(SUM(sgst),0) sgst, COALESCE(SUM(igst),0) igst, COALESCE(SUM(total),0) total, COUNT(*) count FROM documents WHERE user_id=? AND type=? AND date BETWEEN ? AND ?`).get(uid, type, from, to);
+  const out = { sales: await agg('invoice'), creditNotes: await agg('credit_note'), purchases: await agg('purchase_bill'), debitNotes: await agg('debit_note') };
   const tax = (a) => a.cgst + a.sgst + a.igst;
   const outputTax = tax(out.sales) - tax(out.creditNotes), inputTax = tax(out.purchases) - tax(out.debitNotes);
-  const byRate = db.prepare(`SELECT di.gst_rate rate, SUM(di.taxable) taxable, SUM(di.tax) tax FROM document_items di JOIN documents d ON d.id=di.document_id WHERE d.user_id=? AND d.type='invoice' AND d.date BETWEEN ? AND ? GROUP BY di.gst_rate ORDER BY di.gst_rate`).all(uid, from, to);
-  const hsn = db.prepare(`SELECT di.hsn, SUM(di.qty) qty, SUM(di.taxable) taxable, SUM(di.tax) tax FROM document_items di JOIN documents d ON d.id=di.document_id WHERE d.user_id=? AND d.type='invoice' AND d.date BETWEEN ? AND ? GROUP BY di.hsn ORDER BY taxable DESC`).all(uid, from, to);
-  const b2b = db.prepare(`SELECT number,date,party_name,party_gstin,place_of_supply,taxable,cgst,sgst,igst,total FROM documents WHERE user_id=? AND type='invoice' AND party_gstin!='' AND date BETWEEN ? AND ? ORDER BY date`).all(uid, from, to);
-  const b2c = db.prepare(`SELECT COUNT(*) count, COALESCE(SUM(taxable),0) taxable, COALESCE(SUM(total),0) total FROM documents WHERE user_id=? AND type='invoice' AND party_gstin='' AND date BETWEEN ? AND ?`).get(uid, from, to);
+  const byRate = await db.prepare(`SELECT di.gst_rate rate, SUM(di.taxable) taxable, SUM(di.tax) tax FROM document_items di JOIN documents d ON d.id=di.document_id WHERE d.user_id=? AND d.type='invoice' AND d.date BETWEEN ? AND ? GROUP BY di.gst_rate ORDER BY di.gst_rate`).all(uid, from, to);
+  const hsn = await db.prepare(`SELECT di.hsn, SUM(di.qty) qty, SUM(di.taxable) taxable, SUM(di.tax) tax FROM document_items di JOIN documents d ON d.id=di.document_id WHERE d.user_id=? AND d.type='invoice' AND d.date BETWEEN ? AND ? GROUP BY di.hsn ORDER BY taxable DESC`).all(uid, from, to);
+  const b2b = await db.prepare(`SELECT number,date,party_name,party_gstin,place_of_supply,taxable,cgst,sgst,igst,total FROM documents WHERE user_id=? AND type='invoice' AND party_gstin!='' AND date BETWEEN ? AND ? ORDER BY date`).all(uid, from, to);
+  const b2c = await db.prepare(`SELECT COUNT(*) count, COALESCE(SUM(taxable),0) taxable, COALESCE(SUM(total),0) total FROM documents WHERE user_id=? AND type='invoice' AND party_gstin='' AND date BETWEEN ? AND ?`).get(uid, from, to);
   return { ...out, outputTax: r2(outputTax), inputTax: r2(inputTax), netPayable: r2(outputTax - inputTax), byRate, hsn, b2b, b2c };
 }));
 
-app.get('/api/reports/sales', wrap((req) => {
+app.get('/api/reports/sales', wrap(async (req) => {
   const { from, to } = range(req);
   const type = req.query.side === 'purchase' ? 'purchase_bill' : 'invoice';
-  const byParty = db.prepare(`SELECT party_name, COUNT(*) count, SUM(taxable) taxable, SUM(total) total, SUM(paid) paid FROM documents WHERE user_id=? AND type=? AND date BETWEEN ? AND ? GROUP BY party_id, party_name ORDER BY total DESC`).all(req.uid, type, from, to);
-  const byItem = db.prepare(`SELECT di.name, SUM(di.qty) qty, SUM(di.taxable) taxable FROM document_items di JOIN documents d ON d.id=di.document_id WHERE d.user_id=? AND d.type=? AND d.date BETWEEN ? AND ? GROUP BY di.name ORDER BY taxable DESC LIMIT 20`).all(req.uid, type, from, to);
+  const byParty = await db.prepare(`SELECT party_name, COUNT(*) count, SUM(taxable) taxable, SUM(total) total, SUM(paid) paid FROM documents WHERE user_id=? AND type=? AND date BETWEEN ? AND ? GROUP BY party_id, party_name ORDER BY total DESC`).all(req.uid, type, from, to);
+  const byItem = await db.prepare(`SELECT di.name, SUM(di.qty) qty, SUM(di.taxable) taxable FROM document_items di JOIN documents d ON d.id=di.document_id WHERE d.user_id=? AND d.type=? AND d.date BETWEEN ? AND ? GROUP BY di.name ORDER BY taxable DESC LIMIT 20`).all(req.uid, type, from, to);
   return { byParty, byItem };
 }));
 
-app.get('/api/reports/outstanding', wrap((req) => {
+app.get('/api/reports/outstanding', wrap(async (req) => {
   const type = req.query.side === 'purchase' ? 'purchase_bill' : 'invoice';
-  const rows = db.prepare(`SELECT id,number,date,due_date,party_name,total,paid,(total-paid) balance FROM documents WHERE user_id=? AND type=? AND status!='paid' ORDER BY due_date IS NULL, due_date`).all(req.uid, type);
+  const rows = await db.prepare(`SELECT id,number,date,due_date,party_name,total,paid,(total-paid) balance FROM documents WHERE user_id=? AND type=? AND status!='paid' ORDER BY due_date IS NULL, due_date`).all(req.uid, type);
   const t = today();
   return rows.map((r) => {
     const days = r.due_date && r.due_date < t ? Math.floor((Date.parse(t) - Date.parse(r.due_date)) / 864e5) : 0;
@@ -593,7 +595,7 @@ app.get('/api/reports/outstanding', wrap((req) => {
   });
 }));
 
-app.get('/api/reports/stock', wrap((req) => db.prepare('SELECT id,name,hsn,unit,stock,min_stock,purchase_price,sale_price,track_stock, stock*purchase_price value FROM items WHERE user_id=? ORDER BY name').all(req.uid)));
+app.get('/api/reports/stock', wrap(async (req) => await db.prepare('SELECT id,name,hsn,unit,stock,min_stock,purchase_price,sale_price,track_stock, stock*purchase_price value FROM items WHERE user_id=? ORDER BY name').all(req.uid)));
 
 const csvCell = (v) => { let t = String(v ?? ''); if (/^[=+\-@]/.test(t)) t = "'" + t; return `"${t.replace(/"/g, '""')}"`; };
 const EXPORTS = {
@@ -604,14 +606,14 @@ const EXPORTS = {
   purchase_bills: ['SELECT number,date,due_date,party_name,party_gstin,place_of_supply,taxable,cgst,sgst,igst,round_off,total,paid,status FROM documents WHERE user_id=? AND type=\'purchase_bill\' ORDER BY date,id'],
   expenses: ['SELECT date,category,payee,amount,gst_amount,mode,notes FROM expenses WHERE user_id=? ORDER BY date,id'],
 };
-app.get('/api/export/:kind', (req, res) => {
+app.get('/api/export/:kind', wrap(async (req, res) => {
   const q = EXPORTS[req.params.kind];
   if (!q) return res.status(404).json({ error: 'Unknown export' });
-  const rows = db.prepare(q[0]).all(req.uid);
+  const rows = await db.prepare(q[0]).all(req.uid);
   const cols = rows.length ? Object.keys(rows[0]) : [];
   const body = [cols.map(csvCell).join(','), ...rows.map((r) => cols.map((c) => csvCell(r[c])).join(','))].join('\n');
   res.set({ 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="trackbill-${req.params.kind}.csv"` }).send('\ufeff' + body);
-});
+}));
 
 app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
 // Serve the built React app (client/dist) from the same server, with SPA fallback for deep links.

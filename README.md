@@ -2,7 +2,7 @@
 
 GST billing, inventory and payment tracking for Indian small businesses.
 
-**Stack:** React 19 (Vite) · Express · SQLite (Node's built-in `node:sqlite`, so **Node ≥ 22.13** is required) · no paid services.
+**Stack:** React 19 (Vite) · Express · libSQL/SQLite (a local file in development, [Turso](https://turso.tech) in production) · no paid services. Node ≥ 22.
 
 ## Quick start
 ```bash
@@ -36,7 +36,7 @@ npm test         # server: 27 unit/API tests (in-memory DB) · client: 4 tests i
 ## Limitations
 - **E-invoice (IRN) and e-way bill are demo-only** — numbers are randomly generated. Real filing needs GST portal credentials or a GSP API.
 - No automatic email sending or password reset yet (needs an email service).
-- Data lives in a local SQLite file (`server/trackbill.db`); see the deployment notes before hosting on a platform with an ephemeral disk.
+- In development data lives in a local file (`server/trackbill.db`). In production set `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN`, otherwise data is lost when a free host restarts (the server logs a warning, and `/api/health` shows `"db":"local-file"`).
 
 ## Configuration
 See `server/.env.example`. In production `JWT_SECRET` is mandatory (the server refuses to start without it).

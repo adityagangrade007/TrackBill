@@ -14,6 +14,11 @@ services:
         value: production
       - key: JWT_SECRET
         generateValue: true
+      # Database (Turso). Create at turso.tech, then paste the URL and token in the Render dashboard.
+      - key: TURSO_DATABASE_URL
+        sync: false
+      - key: TURSO_AUTH_TOKEN
+        sync: false
       # Platform super admin (you will be asked for these when applying the blueprint)
       - key: SUPERADMIN_EMAIL
         sync: false
