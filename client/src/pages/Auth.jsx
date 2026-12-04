@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth'
 import Icon from '../components/Icon'
+import PasswordInput from '../components/PasswordInput'
 import Logo from '../components/Logo'
 
 function Shell({ title, sub, children, foot }) {
@@ -21,6 +22,7 @@ function Shell({ title, sub, children, foot }) {
       </div>
       <div className="authform">
         <div style={{ width: '100%', maxWidth: 400 }}>
+          <Link to="/" className="brand authlogo"><Logo /> TrackBill</Link>
           <h1 style={{ fontSize: 28 }}>{title}</h1>
           <p className="muted mb">{sub}</p>
           {children}
@@ -51,7 +53,7 @@ export function Login() {
       <form onSubmit={submit} className="grid">
         {(err || notice) && <div className="alert err">{err || notice}</div>}
         <div><label className="f">Email</label><input type="email" required autoFocus value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></div>
-        <div><label className="f">Password</label><input type="password" required value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} /></div>
+        <div><label className="f">Password</label><PasswordInput required value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} /></div>
         <button className="btn primary lg" disabled={busy}>{busy ? 'Logging in…' : 'Log in'}</button>
       </form>
     </Shell>
@@ -70,7 +72,7 @@ export function Signup() {
         <div><label className="f">Your name</label><input required autoFocus value={f.name} onChange={set('name')} /></div>
         <div><label className="f">Business name</label><input required value={f.company} onChange={set('company')} /></div>
         <div><label className="f">Email</label><input type="email" required value={f.email} onChange={set('email')} /></div>
-        <div><label className="f">Password (min 6 characters)</label><input type="password" required minLength={6} value={f.password} onChange={set('password')} /></div>
+        <div><label className="f">Password (min 6 characters)</label><PasswordInput autoComplete="new-password" required minLength={6} value={f.password} onChange={set('password')} /></div>
         <button className="btn primary lg" disabled={busy}>{busy ? 'Creating…' : 'Create free account'}</button>
       </form>
     </Shell>

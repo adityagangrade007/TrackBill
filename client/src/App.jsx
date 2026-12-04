@@ -48,8 +48,8 @@ export default function App() {
       <Routes>
         <Route path="/" element={<Landing />} />
         <Route path="/share/:token" element={<PublicDoc />} />
-        <Route path="/login" element={<Login />} />
-        <Route path="/signup" element={<Signup />} />
+        <Route path="/login" element={getToken() ? <Navigate to="/app" replace /> : <Login />} />
+        <Route path="/signup" element={getToken() ? <Navigate to="/app" replace /> : <Signup />} />
         <Route path="/app" element={guard(<Layout />)}>
           <Route index element={me?.user.superadmin ? <Navigate to="admin" replace /> : <Dashboard />} />
           <Route path="admin" element={me?.user.superadmin ? <Admin /> : <Navigate to="/app" replace />} />

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { api } from '../api'
 import Modal from '../components/Modal'
+import PasswordInput from '../components/PasswordInput'
 import { useApi, useDebounced } from '../useApi'
 import { fmtDate, inr0 } from '../util'
 
@@ -48,7 +49,7 @@ export default function Admin() {
           <form onSubmit={async (e) => { e.preventDefault(); if (await run(() => api.post(`/admin/users/${reset.id}/reset-password`, { password: reset.password }), `Password reset for ${reset.email}. Share the temporary password with them securely.`)) setReset(null) }}>
             <p className="muted" style={{ marginTop: -8 }}>Set a temporary password for <b>{reset.email}</b> (min 8 characters). Ask them to change it under Settings → Account after logging in.</p>
             <label className="f">Temporary password</label>
-            <input required minLength={8} autoFocus value={reset.password} onChange={(e) => setReset({ ...reset, password: e.target.value })} />
+            <PasswordInput autoComplete="new-password" required minLength={8} autoFocus value={reset.password} onChange={(e) => setReset({ ...reset, password: e.target.value })} />
             <div className="row mt" style={{ justifyContent: 'flex-end' }}><button type="button" className="btn" onClick={() => setReset(null)}>Cancel</button><button className="btn primary">Reset password</button></div>
           </form>
         </Modal>)}

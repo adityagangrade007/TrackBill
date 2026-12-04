@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { NavLink, Outlet, useNavigate, useLocation } from 'react-router-dom'
+import { Link, NavLink, Outlet, useNavigate, useLocation } from 'react-router-dom'
 import { useAuth } from '../auth'
 import Logo from './Logo'
 import GstSetup from './GstSetup'
@@ -19,7 +19,7 @@ export default function Layout() {
   return (
     <div className="shell" onClick={() => open && setOpen(false)}>
       <aside className={'side' + (open ? ' open' : '')}>
-        <div className="logo"><Logo /> TrackBill</div>
+        <Link to="/app" className="logo" title="Go to dashboard"><Logo /> TrackBill</Link>
         {me.user.superadmin ? (
           <>
             <h6>Platform</h6>

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { api } from '../api'
 import { useAuth } from '../auth'
+import PasswordInput from '../components/PasswordInput'
 import Team from './Team'
 import { DOCS, STATES, validGstin } from '../util'
 
@@ -92,8 +93,8 @@ function Account() {
       </form>
       <form className="card grid" onSubmit={(e) => { e.preventDefault(); run(async () => { await api.post('/account/password', pw); setPw({ current: '', next: '' }) }, 'Password changed.') }}>
         <h3>Change password</h3>
-        <div><label className="f">Current password</label><input type="password" required value={pw.current} onChange={(e) => setPw({ ...pw, current: e.target.value })} /></div>
-        <div><label className="f">New password (min 6)</label><input type="password" required minLength={6} value={pw.next} onChange={(e) => setPw({ ...pw, next: e.target.value })} /></div>
+        <div><label className="f">Current password</label><PasswordInput required value={pw.current} onChange={(e) => setPw({ ...pw, current: e.target.value })} /></div>
+        <div><label className="f">New password (min 6)</label><PasswordInput autoComplete="new-password" required minLength={6} value={pw.next} onChange={(e) => setPw({ ...pw, next: e.target.value })} /></div>
         <div><button className="btn primary">Change password</button></div>
       </form>
     </div>

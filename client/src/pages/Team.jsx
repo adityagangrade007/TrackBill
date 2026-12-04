@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
 import { useAuth } from '../auth'
 import Modal from '../components/Modal'
+import PasswordInput from '../components/PasswordInput'
 import { ROLE_INFO } from '../util'
 
 
@@ -37,7 +38,7 @@ export default function Team() {
             {err && <div className="alert err" style={{ gridColumn: '1/-1' }}>{err}</div>}
             <div><label className="f">Name</label><input required autoFocus value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></div>
             <div><label className="f">Email</label><input type="email" required value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></div>
-            <div><label className="f">Temporary password (min 6)</label><input required minLength={6} value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} /></div>
+            <div><label className="f">Temporary password (min 6)</label><PasswordInput autoComplete="new-password" required minLength={6} value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} /></div>
             <div><label className="f">Role</label><select value={f.role} onChange={(e) => setF({ ...f, role: e.target.value })}>{roles.map((r) => <option key={r}>{r}</option>)}</select></div>
             <p className="small muted" style={{ gridColumn: '1/-1', margin: 0 }}>{ROLE_INFO[f.role]}. Share the password with them; they can change it under Settings → Account.</p>
             <div className="row" style={{ gridColumn: '1/-1', justifyContent: 'flex-end' }}><button type="button" className="btn" onClick={() => setF(null)}>Cancel</button><button className="btn primary">Add user</button></div>
