@@ -5,8 +5,10 @@ import { PAY_MODES, fmtDate, inr, today } from '../util'
 
 const CATS = ['Rent', 'Salary', 'Electricity', 'Transport', 'Office supplies', 'Marketing', 'Repairs', 'Travel', 'Professional fees', 'General']
 
+const blank = () => ({ date: today(), category: 'General', payee: '', amount: '', gst_amount: '', mode: 'Cash', notes: '' })
+
 export default function Expenses() {
-  const [rows, setRows] = useState(null), [f, setF] = useState(null), [err, setErr] = useState('')
+  const [rows, setRows] = useState(null), [f, setF] = useState(() => (new URLSearchParams(window.location.search).get('new') ? blank() : null)), [err, setErr] = useState('')
   const load = useCallback(() => api.get('/expenses').then(setRows).catch((e) => setErr(e.message)), [])
   useEffect(() => { load() }, [load])
   const save = async (e) => {
@@ -17,7 +19,7 @@ export default function Expenses() {
   const byCat = Object.entries((rows || []).reduce((m, r) => ({ ...m, [r.category]: (m[r.category] || 0) + r.amount }), {})).sort((a, b) => b[1] - a[1])
   return (
     <>
-      <div className="pagehead"><h1>Expenses</h1><button className="btn primary" onClick={() => setF({ date: today(), category: 'General', payee: '', amount: '', gst_amount: '', mode: 'Cash', notes: '' })}>+ Add expense</button></div>
+      <div className="pagehead"><h1>Expenses</h1><button className="btn primary" onClick={() => setF(blank())}>+ Add expense</button></div>
       {err && !f && <div className="alert err">{err}</div>}
       <div className="grid g4 mb">
         <div className="card stat"><span className="l">Total expenses</span><span className="v">{inr(total)}</span></div>

@@ -1,8 +1,11 @@
-import { useState } from 'react'
+import { Suspense, useEffect, useState } from 'react'
 import { Link, NavLink, Outlet, useNavigate, useLocation } from 'react-router-dom'
 import { useAuth } from '../auth'
 import Logo from './Logo'
+import ErrorBoundary from './ErrorBoundary'
 import GstSetup from './GstSetup'
+import { prefetchScreens } from '../prefetch'
+import QuickCreate from './QuickCreate'
 import Icon from './Icon'
 import { DOCS, DOC_ICON } from '../util'
 
@@ -12,7 +15,8 @@ export default function Layout() {
   const { me, logout } = useAuth()
   const nav = useNavigate()
   const [open, setOpen] = useState(false)
-  useLocation()
+  const loc = useLocation()
+  useEffect(() => { prefetchScreens() }, [])
   const role = me?.user.role
   if (!me) return <div className="empty">Loading…</div>
   const docLinks = (side) => Object.entries(DOCS).filter(([, d]) => d.side === side).map(([k, d]) => <Item key={k} to={`/app/d/${k}`}><Icon name={DOC_ICON[k]} /> {d.plural}</Item>)
@@ -53,12 +57,15 @@ export default function Layout() {
             <strong>{me.company.name || 'Your business'}</strong>
           </div>
           <div className="row">
-            {role !== 'accountant' && !me.user.superadmin && <button className="btn primary sm hide-sm" onClick={() => nav('/app/d/invoice/new')}>+ New invoice</button>}
-            <span className="muted small hide-sm">{me.user.name} · <b style={{ textTransform: 'capitalize' }}>{role}</b></span>
+            {!me.user.superadmin && <QuickCreate role={role} />}
+            <span className="muted small hide-sm">{me.user.name} · <b style={{ textTransform: 'capitalize' }}>{me.user.superadmin ? 'Super admin' : role}</b></span>
             <button className="btn sm" onClick={() => { logout(); nav('/') }}>Log out</button>
           </div>
         </header>
-        <div className="content"><Outlet /></div>
+        <div className="content">
+          {/* Only this area changes between pages. key resets a crashed page when you navigate away from it. */}
+          <ErrorBoundary key={loc.key}><Suspense fallback={<div className="empty">Loading…</div>}><Outlet /></Suspense></ErrorBoundary>
+        </div>
         {!me.company.gst_scheme && !me.user.superadmin && (role === 'owner' || role === 'admin') && <GstSetup />}
       </div>
     </div>

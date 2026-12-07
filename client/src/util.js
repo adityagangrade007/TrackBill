@@ -9,6 +9,14 @@ export const STATES = ['Andaman and Nicobar Islands', 'Andhra Pradesh', 'Arunach
   'Karnataka', 'Kerala', 'Ladakh', 'Lakshadweep', 'Madhya Pradesh', 'Maharashtra', 'Manipur', 'Meghalaya', 'Mizoram', 'Nagaland', 'Odisha',
   'Puducherry', 'Punjab', 'Rajasthan', 'Sikkim', 'Tamil Nadu', 'Telangana', 'Tripura', 'Uttar Pradesh', 'Uttarakhand', 'West Bengal'];
 
+// Default number prefixes and the April-March financial-year label; must match server/src/gst.js (checked in tests).
+export const DEFAULT_PREFIX = { invoice: 'INV', quotation: 'QTN', proforma: 'PI', challan: 'DC', credit_note: 'CN', purchase_order: 'PO', purchase_bill: 'PB', debit_note: 'DN' }
+export function fiscalYear(dateStr) {
+  const d = new Date(dateStr || Date.now())
+  const start = d.getMonth() >= 3 ? d.getFullYear() : d.getFullYear() - 1
+  return `${String(start).slice(2)}-${String(start + 1).slice(2)}`
+}
+
 export const GST_RATES = [0, 0.25, 3, 5, 12, 18, 28];
 export const UNITS = ['NOS', 'PCS', 'KG', 'GM', 'LTR', 'MTR', 'BOX', 'SET', 'HRS', 'DAY', 'SQF'];
 export const PAY_MODES = ['Cash', 'UPI', 'Bank Transfer', 'Cheque', 'Card'];

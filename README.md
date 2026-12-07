@@ -17,7 +17,7 @@ npm run seed                         # optional demo data: demo@trackbill.in / d
 ```bash
 npm run check    # lint + all tests + production build (also runs in GitHub Actions)
 npm run lint
-npm test         # server: 39 unit/API tests (in-memory DB) · client: 11 tests incl. client/server tax-maths parity
+npm test         # server: 39 unit/API tests (in-memory DB) · client: 14 tests incl. client/server tax-maths parity
 ```
 
 ## Features
@@ -33,7 +33,7 @@ npm test         # server: 39 unit/API tests (in-memory DB) · client: 11 tests 
 - Expenses, company logo, print / save as PDF, **duplicate** any document
 - **Fast by design:** dashboard and reports run their queries in parallel (one database round trip instead of ~30), lists are paged, responses are gzip-compressed, hashed assets are cached for a year and each screen loads on demand
 - **Share:** public read-only link per document (can be turned off), WhatsApp and email-app buttons
-- **Reports:** GST summary, rate-wise and HSN summaries, B2B list, sales/purchases by party and item, receivables/payables, stock value; CSV export of core data
+- **Reports:** GST summary, rate-wise and HSN summaries, B2B list, sales/purchases by party and item, receivables/payables, stock value; **every report table has an Export CSV button**, plus CSV export of core data
 
 ## Limitations
 - **E-invoice (IRN) and e-way bill are demo-only** — numbers are randomly generated. Real filing needs GST portal credentials or a GSP API.

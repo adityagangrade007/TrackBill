@@ -76,3 +76,26 @@ const HEADERS = {
 }
 const cell = (v) => (/[",\n;]/.test(v) ? `"${String(v).replace(/"/g, '""')}"` : v)
 export const templateCsv = (kind) => '﻿' + [HEADERS[kind], ...SAMPLE[kind]].map((r) => r.map(cell).join(',')).join('\r\n') + '\r\n'
+
+// ---- exporting ----
+// Builds CSV text: BOM (so Excel reads UTF-8), CRLF line ends, cells quoted when needed. Numbers stay raw (no ₹ or
+// thousands separators) so spreadsheets can add them up. Text that starts with = + - @ is prefixed with ' so it can
+// never run as a spreadsheet formula.
+export function toCsv(headers, rows) {
+  const cell = (v) => {
+    if (v === null || v === undefined) return ''
+    if (typeof v === 'number') return Number.isFinite(v) ? String(v) : ''
+    let t = String(v)
+    if (/^[=+\-@\t\r]/.test(t)) t = "'" + t
+    return /[",\n\r]/.test(t) || t !== t.trim() ? `"${t.replace(/"/g, '""')}"` : t
+  }
+  return '\uFEFF' + [headers, ...rows].map((r) => r.map(cell).join(',')).join('\r\n') + '\r\n'
+}
+
+export function downloadCsv(filename, headers, rows) {
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(new Blob([toCsv(headers, rows)], { type: 'text/csv;charset=utf-8' }))
+  a.download = filename.endsWith('.csv') ? filename : filename + '.csv'
+  a.click()
+  URL.revokeObjectURL(a.href)
+}

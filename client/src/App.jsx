@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useState, useCallback } from 'react'
-import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
+import { Navigate, Route, Routes } from 'react-router-dom'
 import { api, getToken, setToken } from './api'
 import { AuthCtx } from './auth'
 import ErrorBoundary from './components/ErrorBoundary'
@@ -25,7 +25,6 @@ const Settings = lazy(() => import('./pages/Settings'))
 const Loading = () => <div className="empty">Loading…</div>
 
 export default function App() {
-  const { pathname } = useLocation()
   const [me, setMe] = useState(null)
   const [loading, setLoading] = useState(!!getToken())
 
@@ -47,11 +46,15 @@ export default function App() {
   const logout = () => { setToken(null); setMe(null) }
 
   if (loading) return <div className="empty">Loading…</div>
+  // the platform super admin only uses the admin page and their own account settings
+  const biz = (el) => (me?.user.superadmin ? <Navigate to="/app/admin" replace /> : el)
   const guard = (el) => (getToken() ? el : <Navigate to="/login" replace />)
 
   return (
     <AuthCtx.Provider value={{ me, login, logout, refresh }}>
-      <ErrorBoundary key={pathname}>
+      {/* Outer fallback only covers the very first load of a top-level screen. Page changes inside the app are
+          handled in <Layout>, so the sidebar and top bar are never torn down. */}
+      <ErrorBoundary>
         <Suspense fallback={<Loading />}>
       <Routes>
         <Route path="/" element={<Landing />} />
@@ -61,17 +64,17 @@ export default function App() {
         <Route path="/app" element={guard(<Layout />)}>
           <Route index element={me?.user.superadmin ? <Navigate to="admin" replace /> : <Dashboard />} />
           <Route path="admin" element={me?.user.superadmin ? <Admin /> : <Navigate to="/app" replace />} />
-          <Route path="customers" element={<Parties type="customer" />} />
-          <Route path="vendors" element={<Parties type="vendor" />} />
-          <Route path="parties/:id/statement" element={<Statement />} />
-          <Route path="items" element={<Items />} />
-          <Route path="d/:type" element={<DocList />} />
-          <Route path="d/:type/new" element={<DocForm />} />
-          <Route path="d/:type/:id" element={<DocView />} />
-          <Route path="d/:type/:id/edit" element={<DocForm />} />
-          <Route path="expenses" element={<Expenses />} />
-          <Route path="payments" element={<Payments />} />
-          <Route path="reports" element={<Reports />} />
+          <Route path="customers" element={biz(<Parties type="customer" />)} />
+          <Route path="vendors" element={biz(<Parties type="vendor" />)} />
+          <Route path="parties/:id/statement" element={biz(<Statement />)} />
+          <Route path="items" element={biz(<Items />)} />
+          <Route path="d/:type" element={biz(<DocList />)} />
+          <Route path="d/:type/new" element={biz(<DocForm />)} />
+          <Route path="d/:type/:id" element={biz(<DocView />)} />
+          <Route path="d/:type/:id/edit" element={biz(<DocForm />)} />
+          <Route path="expenses" element={biz(<Expenses />)} />
+          <Route path="payments" element={biz(<Payments />)} />
+          <Route path="reports" element={biz(<Reports />)} />
           <Route path="settings" element={<Settings />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />

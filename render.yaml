@@ -3,6 +3,7 @@ services:
   - type: web
     name: trackbill
     runtime: node
+    region: singapore   # closest Render region to India; fixed at creation, cannot be changed later
     plan: free
     buildCommand: npm run install:build && npm run build
     startCommand: npm start --prefix server

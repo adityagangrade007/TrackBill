@@ -10,7 +10,7 @@ import { inr } from '../util'
 const PAGE = 25
 
 export default function Items() {
-  const [q, setQ] = useState(''), [edit, setEdit] = useState(null), [importing, setImporting] = useState(false)
+  const [q, setQ] = useState(''), [edit, setEdit] = useState(() => (new URLSearchParams(window.location.search).get('new') ? {} : null)), [importing, setImporting] = useState(false)
   const url = `/items?q=${encodeURIComponent(useDebounced(q))}`
   const [page, setPage] = usePage(url)
   const { data: rows, total, error: err, loading, reload: load } = usePaged(url, page, PAGE)

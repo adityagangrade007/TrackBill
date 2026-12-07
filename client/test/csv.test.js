@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseCsv, mapRows, templateCsv, FIELDS } from '../src/csv.js';
+import { parseCsv, mapRows, templateCsv, toCsv, FIELDS } from '../src/csv.js';
 import { STATES as clientStates } from '../src/util.js';
 import { STATES as serverStates } from '../../server/src/states.js';
 
@@ -46,4 +46,23 @@ test('the downloadable templates parse back into every supported column', () => 
 
 test('state lists in the browser and on the server are identical', () => {
   assert.deepEqual(clientStates, serverStates);
+});
+
+test('toCsv: BOM, CRLF, raw numbers, quoting of commas/quotes/newlines, empty cells', () => {
+  const out = toCsv(['Name', 'Amount', 'Note'], [['Shah, Mehta', 1250.5, 'He said "hi"'], ['Line\nbreak', 0, null], ['Plain', -3, undefined]]);
+  assert.ok(out.startsWith('﻿'));
+  assert.equal(out.slice(1), 'Name,Amount,Note\r\n"Shah, Mehta",1250.5,"He said ""hi"""\r\n"Line\nbreak",0,\r\nPlain,-3,\r\n');
+  assert.equal(toCsv(['a'], [[NaN], [Infinity]]).slice(1), 'a\r\n\r\n\r\n', 'non-finite numbers become empty, never "NaN"');
+});
+
+test('toCsv: text that could run as a spreadsheet formula is neutralised, real negative numbers are not', () => {
+  const out = toCsv(['x'], [['=HYPERLINK("http://evil")'], ['+91 98765'], ['-cmd'], ['@SUM(A1)'], [-12.5], ['ok =fine']]).slice(1).split('\r\n');
+  assert.equal(out[1], '"\'=HYPERLINK(""http://evil"")"');
+  assert.equal(out[2], "'+91 98765"); assert.equal(out[3], "'-cmd"); assert.equal(out[4], "'@SUM(A1)");
+  assert.equal(out[5], '-12.5', 'a numeric -12.5 stays a number'); assert.equal(out[6], 'ok =fine');
+});
+
+test('toCsv output parses back to the same table (round trip)', () => {
+  const rows = [['A, B', 'say "x"', 'multi\nline'], ['plain', '', ' padded ']];
+  assert.deepEqual(parseCsv(toCsv(['h1', 'h2', 'h3'], rows)), [['h1', 'h2', 'h3'], ...rows]);
 });

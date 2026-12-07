@@ -3,7 +3,8 @@ import { api } from '../api'
 import { useAuth } from '../auth'
 import PasswordInput from '../components/PasswordInput'
 import Team from './Team'
-import { DOCS, STATES, validGstin } from '../util'
+import Icon from '../components/Icon'
+import { DEFAULT_PREFIX, DOCS, STATES, fiscalYear, validGstin } from '../util'
 
 const SCHEMES = { gst: 'GST registered', composition: 'Composition scheme', nongst: 'Non-GST' }
 
@@ -49,30 +50,52 @@ function Company() {
   )
 }
 
+const COMMON_DOCS = ['invoice', 'quotation', 'purchase_order']
+const MORE_DOCS = Object.keys(DOCS).filter((t) => !COMMON_DOCS.includes(t))
+
 function Documents() {
   const { me, refresh } = useAuth()
   const [ds, setDs] = useState(() => { try { return JSON.parse(me.company.doc_settings || '{}') } catch { return {} } })
+  const customised = (t) => { const v = ds[t] || {}; return !!(v.prefix || v.next || v.terms || (v.due_days !== '' && v.due_days != null)) }
+  const [showMore, setShowMore] = useState(() => MORE_DOCS.some(customised)) // open by default if one of the rarer types was already customised
   const [msg, setMsg] = useState(''), [err, setErr] = useState('')
   const set = (t, k, v) => setDs({ ...ds, [t]: { ...(ds[t] || {}), [k]: v } })
   const save = async (e) => {
     e.preventDefault(); setMsg(''); setErr('')
-    try { await api.put('/company', { ...me.company, doc_settings: ds }); await refresh(); setMsg('Document settings saved.') } catch (x) { setErr(x.message) }
+    try { await api.put('/company', { ...me.company, doc_settings: ds }); await refresh(); setMsg('Saved.') } catch (x) { setErr(x.message) }
+  }
+  const card = (t) => {
+    const c = DOCS[t], v = ds[t] || {}
+    const prefix = (v.prefix || DEFAULT_PREFIX[t]).toUpperCase()
+    const num = Number(v.next) > 0 ? String(Number(v.next)).padStart(4, '0') : null
+    return (
+      <div className="card" key={t}>
+        <h3>{c.label}</h3>
+        <div className="grid g4">
+          <div><label className="f">Prefix</label><input maxLength={10} placeholder={DEFAULT_PREFIX[t]} value={v.prefix || ''} onChange={(e) => set(t, 'prefix', e.target.value)} /></div>
+          <div><label className="f">Next number</label><input type="number" min="1" placeholder="Automatic" value={v.next || ''} onChange={(e) => set(t, 'next', e.target.value)} /></div>
+          {c.payable ? <div><label className="f">Default due days</label><input type="number" min="0" max="365" placeholder="15" value={v.due_days ?? ''} onChange={(e) => set(t, 'due_days', e.target.value)} /></div> : <div />}
+          <div className="small muted" style={{ alignSelf: 'end', paddingBottom: 10 }}>Looks like <b>{prefix}/{fiscalYear()}/{num || '0001'}</b>{!num && ', or continues from your last one'}</div>
+          <div style={{ gridColumn: '1/-1' }}><label className="f">Default terms &amp; conditions</label><input placeholder="Uses your business default if empty" value={v.terms || ''} onChange={(e) => set(t, 'terms', e.target.value)} /></div>
+        </div>
+      </div>
+    )
   }
   return (
     <form onSubmit={save} style={{ maxWidth: 900 }} className="grid">
       {msg && <div className="alert ok">{msg}</div>}{err && <div className="alert err">{err}</div>}
-      <p className="muted" style={{ margin: 0 }}>Numbers look like <b>PREFIX/26-27/0001</b>. Leave a field empty to use the default. “Next number” can only move numbering forward, never create duplicates.</p>
-      {Object.entries(DOCS).map(([t, c]) => (
-        <div className="card" key={t}>
-          <h3>{c.label}</h3>
-          <div className="grid g4">
-            <div><label className="f">Prefix</label><input maxLength={10} placeholder={t === 'invoice' ? 'INV' : ''} value={ds[t]?.prefix || ''} onChange={(e) => set(t, 'prefix', e.target.value)} /></div>
-            <div><label className="f">Next number</label><input type="number" min="1" value={ds[t]?.next || ''} onChange={(e) => set(t, 'next', e.target.value)} /></div>
-            {c.payable ? <div><label className="f">Default due days</label><input type="number" min="0" max="365" placeholder="15" value={ds[t]?.due_days ?? ''} onChange={(e) => set(t, 'due_days', e.target.value)} /></div> : <div />}
-            <div style={{ gridColumn: '1/-1' }}><label className="f">Default terms &amp; conditions</label><input placeholder="Uses your business default if empty" value={ds[t]?.terms || ''} onChange={(e) => set(t, 'terms', e.target.value)} /></div>
-          </div>
-        </div>))}
-      <div><button className="btn primary">Save document settings</button></div>
+      <div className="alert info" style={{ marginBottom: 0 }}>
+        <b>Moving from another system or paper books?</b> Set <b>Next number</b> on your invoices to carry on your existing series, so GST invoice numbers stay unbroken. Numbers can only move forward, so duplicates are never created. Leave a field empty to use the default.
+      </div>
+      {COMMON_DOCS.map(card)}
+      <div>
+        <button type="button" className="btn" aria-expanded={showMore} onClick={() => setShowMore(!showMore)}>
+          <Icon name={showMore ? 'up' : 'down'} size={15} /> {showMore ? 'Hide' : 'Show'} other document types ({MORE_DOCS.length})
+        </button>
+        <span className="small muted" style={{ marginLeft: 10 }}>{MORE_DOCS.map((t) => DOCS[t].plural.toLowerCase()).join(', ')}</span>
+      </div>
+      {showMore && MORE_DOCS.map(card)}
+      <div><button className="btn primary">Save</button></div>
     </form>
   )
 }
@@ -104,7 +127,8 @@ function Account() {
 export default function Settings() {
   const { me } = useAuth()
   const role = me.user.role
-  const tabs = [['company', 'Business profile', role === 'owner' || role === 'admin'], ['documents', 'Documents', role === 'owner' || role === 'admin'], ['team', 'Team & roles', role === 'owner' || role === 'admin'], ['account', 'Account', true]].filter((t) => t[2])
+  const manages = (role === 'owner' || role === 'admin') && !me.user.superadmin // the platform super admin has no business of their own
+  const tabs = [['company', 'Business profile', manages], ['documents', 'Numbering & terms', manages], ['team', 'Team & roles', manages], ['account', 'Account', true]].filter((t) => t[2])
   const [tab, setTab] = useState(tabs[0][0])
   return (
     <>

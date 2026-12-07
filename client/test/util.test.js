@@ -42,3 +42,18 @@ test('browser tax maths always matches the server (random inputs)', () => {
     for (const k of ['subtotal', 'discount_total', 'taxable', 'cgst', 'sgst', 'igst', 'round_off', 'total', 'intra']) assert.equal(c[k], s[k], `${k} differs for ${JSON.stringify({ lines, a, b })}`);
   }
 });
+
+import { DEFAULT_PREFIX, fiscalYear } from '../src/util.js';
+import { DOC_TYPES, fiscalYear as serverFiscalYear } from '../../server/src/gst.js';
+
+test('default number prefixes in the browser match the server', () => {
+  assert.deepEqual(DEFAULT_PREFIX, Object.fromEntries(Object.entries(DOC_TYPES).map(([k, v]) => [k, v.prefix])));
+});
+
+test('financial-year label matches the server for every month of several years', () => {
+  for (const y of [2024, 2025, 2026, 2027, 2030]) for (let m = 1; m <= 12; m++) {
+    const d = `${y}-${String(m).padStart(2, '0')}-15`;
+    assert.equal(fiscalYear(d), serverFiscalYear(d), d);
+  }
+  assert.equal(fiscalYear('2026-03-31'), '25-26'); assert.equal(fiscalYear('2026-04-01'), '26-27');
+});
