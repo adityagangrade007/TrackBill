@@ -1,4 +1,5 @@
 import express from 'express';
+import compression from 'compression';
 import cors from 'cors';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
@@ -7,13 +8,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { db, dbKind, tx } from './db.js';
+import { IMPORT_MAX, checkItem, checkParty } from './importer.js';
 import { DOC_TYPES, computeTotals, fiscalYear, r2 } from './gst.js';
 
 if (process.env.NODE_ENV === 'production' && !process.env.JWT_SECRET) throw new Error('JWT_SECRET must be set in production');
 const SECRET = process.env.JWT_SECRET || 'trackbill-dev-secret-change-me';
 const app = express();
 app.disable('x-powered-by');
-app.use(cors(process.env.CORS_ORIGIN ? { origin: process.env.CORS_ORIGIN.split(',') } : undefined));
+app.use(compression());
+app.use(cors({ origin: process.env.CORS_ORIGIN ? process.env.CORS_ORIGIN.split(',') : true, exposedHeaders: ['X-Total-Count'] }));
 app.use((req, res, next) => {
   res.set({ 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'SAMEORIGIN', 'Referrer-Policy': 'same-origin' });
   next();
@@ -43,7 +46,19 @@ const wrap = (fn) => async (req, res) => {
 const bad = (msg, status = 400) => Object.assign(new Error(msg), { status });
 const today = () => new Date().toISOString().slice(0, 10);
 
-app.get('/api/health', (req, res) => res.json({ ok: true, db: dbKind }));
+// Health check. Add ?probe=1 to time three back-to-back trivial database queries (shows connection cost vs steady-state latency).
+app.get('/api/health', wrap(async (req) => {
+  const out = { ok: true, db: dbKind };
+  if (req.query.probe) {
+    out.dbProbeMs = [];
+    for (let i = 0; i < 3; i++) {
+      const t0 = performance.now();
+      await db.prepare('SELECT 1 v').get();
+      out.dbProbeMs.push(Math.round(performance.now() - t0));
+    }
+  }
+  return out;
+}));
 
 // ---------- auth ----------
 const sign = (u) => jwt.sign({ id: u.id }, SECRET, { expiresIn: '7d' });
@@ -84,6 +99,18 @@ app.get('/api/public/:token', wrap(async (req) => {
   return { ...rest, user_id: undefined, company: { name: co.name, gstin: co.gstin, address: co.address, city: co.city, state: co.state, pincode: co.pincode, phone: co.phone, email: co.email, bank_details: co.bank_details, logo: co.logo, gst_scheme: co.gst_scheme } };
 }));
 
+// Short-lived cache of the logged-in user's row, so most requests need no user lookup.
+// Cleared immediately whenever a role, suspension or membership changes.
+const userCache = new Map();
+const USER_TTL = 60 * 1000;
+const getUser = async (id) => {
+  const hit = userCache.get(id);
+  if (hit && Date.now() - hit.at < USER_TTL) return hit.u;
+  const u = await db.prepare('SELECT * FROM users WHERE id=?').get(id);
+  if (u) userCache.set(id, { u, at: Date.now() });
+  return u;
+};
+
 const ROLES = ['admin', 'accountant', 'staff'];
 // Permission rules per role. Returns true when the request is allowed.
 function allowed(role, method, path) {
@@ -99,7 +126,7 @@ function allowed(role, method, path) {
 const auth = async (req, res, next) => {
   try {
     const t = (req.headers.authorization || '').replace('Bearer ', '');
-    const u = await db.prepare('SELECT * FROM users WHERE id=?').get(jwt.verify(t, SECRET).id);
+    const u = await getUser(jwt.verify(t, SECRET).id);
     if (!u) throw new Error();
     req.userId = u.id; req.role = u.owner_id ? u.role : 'owner'; req.uid = u.owner_id || u.id; req.superadmin = !!u.is_superadmin; req.suspended = !!u.disabled;
   } catch { return res.status(401).json({ error: 'Please log in' }); }
@@ -206,6 +233,7 @@ app.post('/api/admin/businesses/:id/suspend', wrap(async (req) => {
   if (u.owner_id) throw bad('Pick the business owner account', 400);
   const flag = req.body.suspended ? 1 : 0;
   await db.prepare('UPDATE users SET disabled=? WHERE id=? OR owner_id=?').run(flag, u.id, u.id);
+  userCache.clear();
   return { ok: true, suspended: !!flag };
 }));
 app.post('/api/admin/users/:id/reset-password', wrap(async (req) => {
@@ -238,24 +266,34 @@ app.patch('/api/users/:id', wrap(async (req) => {
   const m = await teamMember(req);
   if (!ROLES.includes(req.body.role)) throw bad('Invalid role');
   await db.prepare('UPDATE users SET role=? WHERE id=?').run(req.body.role, m.id);
+  userCache.clear();
   return { ok: true };
 }));
-app.delete('/api/users/:id', wrap(async (req) => { const m = await teamMember(req); await db.prepare('DELETE FROM users WHERE id=?').run(m.id); return { ok: true }; }));
+app.delete('/api/users/:id', wrap(async (req) => { const m = await teamMember(req); await db.prepare('DELETE FROM users WHERE id=?').run(m.id); userCache.clear(); return { ok: true }; }));
+
+// Optional paging for list endpoints: ?limit=50&offset=0 adds LIMIT/OFFSET and an X-Total-Count header.
+// Without ?limit the full list is returned, so dropdowns and older clients keep working.
+const listParams = (req) => {
+  const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 0, 0), 500);
+  const offset = Math.max(parseInt(req.query.offset, 10) || 0, 0);
+  return { paging: limit ? { sql: ' LIMIT ? OFFSET ?', args: [limit, offset], on: true } : { sql: '', args: [], on: false } };
+};
+const setTotal = async (res, paging, countFn) => { if (paging.on) res.set('X-Total-Count', String((await countFn()).c)); };
 
 // ---------- parties ----------
 const partyFields = ['name', 'contact_person', 'gstin', 'phone', 'email', 'address', 'city', 'state'];
-const partyBalance = async (uid, p) => {
-  const sales = p.type === 'customer';
-  const main = (await db.prepare(`SELECT COALESCE(SUM(total-paid),0) v FROM documents WHERE user_id=? AND party_id=? AND type=?`).get(uid, p.id, sales ? 'invoice' : 'purchase_bill')).v;
-  const note = (await db.prepare(`SELECT COALESCE(SUM(total),0) v FROM documents WHERE user_id=? AND party_id=? AND type=?`).get(uid, p.id, sales ? 'credit_note' : 'debit_note')).v;
-  return r2(main - note);
-};
-app.get('/api/parties', wrap(async (req) => {
+app.get('/api/parties', wrap(async (req, res) => {
   const { type, q } = req.query;
-  const like = `%${q || ''}%`;
-  const rows = await db.prepare(`SELECT * FROM parties WHERE user_id=? AND type=? AND (name LIKE ? OR gstin LIKE ? OR phone LIKE ?) ORDER BY name`)
-    .all(req.uid, type === 'vendor' ? 'vendor' : 'customer', like, like, like);
-  return Promise.all(rows.map(async (p) => ({ ...p, balance: await partyBalance(req.uid, p) })));
+  const like = `%${q || ''}%`, vendor = type === 'vendor';
+  const [main, note] = vendor ? ['purchase_bill', 'debit_note'] : ['invoice', 'credit_note'];
+  const { paging } = listParams(req);
+  const rows = await db.prepare(`SELECT p.*,
+      COALESCE((SELECT SUM(d.total-d.paid) FROM documents d WHERE d.user_id=p.user_id AND d.party_id=p.id AND d.type=?),0)
+      - COALESCE((SELECT SUM(d.total) FROM documents d WHERE d.user_id=p.user_id AND d.party_id=p.id AND d.type=?),0) balance
+    FROM parties p WHERE p.user_id=? AND p.type=? AND (p.name LIKE ? OR p.gstin LIKE ? OR p.phone LIKE ?) ORDER BY p.name${paging.sql}`)
+    .all(main, note, req.uid, vendor ? 'vendor' : 'customer', like, like, like, ...paging.args);
+  await setTotal(res, paging, () => db.prepare('SELECT COUNT(*) c FROM parties WHERE user_id=? AND type=? AND (name LIKE ? OR gstin LIKE ? OR phone LIKE ?)').get(req.uid, vendor ? 'vendor' : 'customer', like, like, like));
+  return rows.map((r) => ({ ...r, balance: r2(r.balance) }));
 }));
 app.post('/api/parties', wrap(async (req) => {
   const b = req.body;
@@ -296,13 +334,45 @@ app.get('/api/parties/:id/statement', wrap(async (req) => {
   return { party: p, opening, closing: bal, rows, totalDebit: r2(rows.reduce((s, e) => s + e.debit, 0)), totalCredit: r2(rows.reduce((s, e) => s + e.credit, 0)), company: await company(req.uid) };
 }));
 
+// ---------- bulk import (CSV rows parsed in the browser, validated here) ----------
+const lc = (s) => String(s || '').toLowerCase();
+app.post('/api/import/:kind', wrap(async (req) => {
+  const kind = req.params.kind;
+  if (!['customers', 'vendors', 'items'].includes(kind)) throw bad('Unknown import type', 404);
+  const rows = req.body.rows;
+  if (!Array.isArray(rows) || !rows.length) throw bad('There are no rows to import');
+  if (rows.length > IMPORT_MAX) throw bad(`Import at most ${IMPORT_MAX} rows at a time`);
+  const isItems = kind === 'items', partyType = kind === 'vendors' ? 'vendor' : 'customer';
+  const existing = new Set((await (isItems
+    ? db.prepare('SELECT name FROM items WHERE user_id=?').all(req.uid)
+    : db.prepare('SELECT name FROM parties WHERE user_id=? AND type=?').all(req.uid, partyType))).map((r) => lc(r.name)));
+  const errors = [], good = []; let skipped = 0;
+  rows.forEach((raw, i) => {
+    const r = (isItems ? checkItem : checkParty)(raw && typeof raw === 'object' ? raw : {});
+    if (r.error) return errors.push({ row: i + 2, message: r.error }); // +2: row 1 is the header
+    if (existing.has(lc(r.value.name))) { skipped++; return; }
+    existing.add(lc(r.value.name)); good.push(r.value);
+  });
+  const sql = isItems
+    ? 'INSERT INTO items(user_id,name,description,hsn,unit,sale_price,purchase_price,gst_rate,stock,min_stock,track_stock) VALUES(?,?,?,?,?,?,?,?,?,?,?)'
+    : 'INSERT INTO parties(user_id,type,name,contact_person,gstin,phone,email,address,city,state) VALUES(?,?,?,?,?,?,?,?,?,?)';
+  const stmts = good.map((v) => ({ sql, args: isItems
+    ? [req.uid, v.name, v.description, v.hsn, v.unit, v.sale_price, v.purchase_price, v.gst_rate, v.stock, v.min_stock, v.track_stock]
+    : [req.uid, partyType, v.name, v.contact_person, v.gstin, v.phone, v.email, v.address, v.city, v.state] }));
+  for (let i = 0; i < stmts.length; i += 200) await db.batch(stmts.slice(i, i + 200));
+  return { created: good.length, skipped, errors: errors.slice(0, 100), errorCount: errors.length };
+}));
+
 // ---------- items ----------
 const itemFields = ['name', 'description', 'hsn', 'unit'];
 const unitOr = (b) => (String(b.unit || '').trim() || 'NOS');
 const itemNums = ['sale_price', 'purchase_price', 'gst_rate', 'stock', 'min_stock'];
-app.get('/api/items', wrap(async (req) => {
+app.get('/api/items', wrap(async (req, res) => {
   const q = `%${req.query.q || ''}%`;
-  return await db.prepare('SELECT * FROM items WHERE user_id=? AND (name LIKE ? OR hsn LIKE ?) ORDER BY name').all(req.uid, q, q);
+  const { paging } = listParams(req);
+  const rows = await db.prepare('SELECT * FROM items WHERE user_id=? AND (name LIKE ? OR hsn LIKE ?) ORDER BY name' + paging.sql).all(req.uid, q, q, ...paging.args);
+  await setTotal(res, paging, () => db.prepare('SELECT COUNT(*) c FROM items WHERE user_id=? AND (name LIKE ? OR hsn LIKE ?)').get(req.uid, q, q));
+  return rows;
 }));
 app.post('/api/items', wrap(async (req) => {
   const b = req.body;
@@ -357,9 +427,12 @@ function statusFor(type, total, paid, prev) {
 async function loadDoc(uid, id) {
   const d = await db.prepare('SELECT * FROM documents WHERE id=? AND user_id=?').get(id, uid);
   if (!d) throw bad('Document not found', 404);
-  d.items = await db.prepare('SELECT * FROM document_items WHERE document_id=? ORDER BY id').all(id);
-  d.payments = await db.prepare('SELECT * FROM payments WHERE document_id=? ORDER BY date,id').all(id);
-  const pc = d.party_id ? await db.prepare('SELECT phone,email FROM parties WHERE id=?').get(d.party_id) : null;
+  const [items, payments, pc] = await Promise.all([
+    db.prepare('SELECT * FROM document_items WHERE document_id=? ORDER BY id').all(id),
+    db.prepare('SELECT * FROM payments WHERE document_id=? ORDER BY date,id').all(id),
+    d.party_id ? db.prepare('SELECT phone,email FROM parties WHERE id=?').get(d.party_id) : null,
+  ]);
+  d.items = items; d.payments = payments;
   d.party_phone = pc?.phone || ''; d.party_email = pc?.email || '';
   d.intra = d.igst === 0;
   return d;
@@ -406,9 +479,10 @@ async function saveDoc(uid, b, existingId) {
   });
 }
 
-app.get('/api/documents', wrap(async (req) => {
+app.get('/api/documents', wrap(async (req, res) => {
   const { type, status, party_id, from, to, q } = req.query;
   if (!DOC_TYPES[type]) throw bad('type required');
+  const { paging } = listParams(req);
   let sql = 'SELECT * FROM documents WHERE user_id=? AND type=?';
   const args = [req.uid, type];
   if (status) { sql += ' AND status=?'; args.push(status); }
@@ -416,9 +490,17 @@ app.get('/api/documents', wrap(async (req) => {
   if (from) { sql += ' AND date>=?'; args.push(from); }
   if (to) { sql += ' AND date<=?'; args.push(to); }
   if (q) { sql += ' AND (number LIKE ? OR party_name LIKE ?)'; args.push(`%${q}%`, `%${q}%`); }
-  return await db.prepare(sql + ' ORDER BY date DESC, id DESC').all(...args);
+  const rows = await db.prepare(sql + ' ORDER BY date DESC, id DESC' + paging.sql).all(...args, ...paging.args);
+  if (paging.on) {
+    const agg = await db.prepare(sql.replace('SELECT *', 'SELECT COUNT(*) c, COALESCE(SUM(total),0) s')).get(...args);
+    res.set({ 'X-Total-Count': String(agg.c), 'X-Total-Sum': String(r2(agg.s)) });
+  }
+  return rows;
 }));
-app.get('/api/documents/:id', wrap(async (req) => ({ ...(await loadDoc(req.uid, req.params.id)), company: await company(req.uid) })));
+app.get('/api/documents/:id', wrap(async (req) => {
+  const [doc, co] = await Promise.all([loadDoc(req.uid, req.params.id), company(req.uid)]);
+  return { ...doc, company: co };
+}));
 app.post('/api/documents', wrap(async (req) => await loadDoc(req.uid, await saveDoc(req.uid, req.body))));
 app.put('/api/documents/:id', wrap(async (req) => await loadDoc(req.uid, await saveDoc(req.uid, req.body, Number(req.params.id)))));
 app.delete('/api/documents/:id', wrap(async (req) => {
@@ -465,6 +547,18 @@ app.delete('/api/documents/:id/share', wrap(async (req) => {
   const d = await loadDoc(req.uid, req.params.id);
   await db.prepare('UPDATE documents SET share_token=NULL WHERE id=?').run(d.id);
   return { ok: true };
+}));
+
+// Copy a document: same party and lines, today's date, a fresh number; no payments, IRN or share link.
+app.post('/api/documents/:id/duplicate', wrap(async (req) => {
+  const d = await loadDoc(req.uid, req.params.id);
+  const gap = d.due_date ? Math.max(0, Math.round((Date.parse(d.due_date) - Date.parse(d.date)) / 864e5)) : null;
+  const id = await saveDoc(req.uid, {
+    type: d.type, date: today(), due_date: gap === null ? null : new Date(Date.now() + gap * 864e5).toISOString().slice(0, 10),
+    party_id: d.party_id, party_name: d.party_name, party_gstin: d.party_gstin, party_address: d.party_address,
+    place_of_supply: d.place_of_supply, items: d.items, notes: d.notes, terms: d.terms,
+  });
+  return await loadDoc(req.uid, id);
 }));
 
 // Simulated e-invoice / e-way bill (real GST portal integration needs credentials)
@@ -529,59 +623,73 @@ app.delete('/api/expenses/:id', wrap(async (req) => { await db.prepare('DELETE F
 
 // ---------- reports ----------
 const range = (req) => ({ from: req.query.from || '0000-01-01', to: req.query.to || '9999-12-31' });
-const sum = async (uid, type, col, from, to) => (await db.prepare(`SELECT COALESCE(SUM(${col}),0) v FROM documents WHERE user_id=? AND type=? AND date BETWEEN ? AND ?`).get(uid, type, from, to)).v;
 
+const pad2 = (n) => String(n).padStart(2, '0');
+const ymd = (y, m, d) => `${y}-${pad2(m + 1)}-${pad2(d)}`; // local calendar date, no UTC shift
 app.get('/api/reports/dashboard', wrap(async (req) => {
   const uid = req.uid, now = new Date();
-  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().slice(0, 10);
-  const recv = (await db.prepare(`SELECT COALESCE(SUM(total-paid),0) v FROM documents WHERE user_id=? AND type='invoice'`).get(uid)).v
-    - (await db.prepare(`SELECT COALESCE(SUM(total),0) v FROM documents WHERE user_id=? AND type='credit_note'`).get(uid)).v;
-  const pay = (await db.prepare(`SELECT COALESCE(SUM(total-paid),0) v FROM documents WHERE user_id=? AND type='purchase_bill'`).get(uid)).v
-    - (await db.prepare(`SELECT COALESCE(SUM(total),0) v FROM documents WHERE user_id=? AND type='debit_note'`).get(uid)).v;
-  const overdue = await db.prepare(`SELECT COUNT(*) c, COALESCE(SUM(total-paid),0) v FROM documents WHERE user_id=? AND type='invoice' AND status!='paid' AND due_date IS NOT NULL AND due_date < ?`).get(uid, today());
+  const y = now.getFullYear(), m = now.getMonth();
+  const monthStart = ymd(y, m, 1), todayStr = today();
+  const d90 = new Date(Date.now() - 90 * 864e5).toISOString().slice(0, 10);
+  const first = new Date(y, m - 5, 1), chartFrom = ymd(first.getFullYear(), first.getMonth(), 1);
+  const [byType, monthRows, expenses, paid90, company_, partyCounts, itemCount, lowStock, recent] = await Promise.all([
+    db.prepare(`SELECT type, COUNT(*) n, COALESCE(SUM(total),0) total, COALESCE(SUM(total-paid),0) due,
+        COALESCE(SUM(CASE WHEN date>=? THEN total ELSE 0 END),0) month_total,
+        COALESCE(SUM(CASE WHEN date>=? THEN total ELSE 0 END),0) d90_total,
+        COALESCE(SUM(CASE WHEN status!='paid' AND due_date IS NOT NULL AND due_date<? THEN 1 ELSE 0 END),0) overdue_n,
+        COALESCE(SUM(CASE WHEN status!='paid' AND due_date IS NOT NULL AND due_date<? THEN total-paid ELSE 0 END),0) overdue_v
+      FROM documents WHERE user_id=? GROUP BY type`).all(monthStart, d90, todayStr, todayStr, uid),
+    db.prepare(`SELECT substr(date,1,7) ym, type, COALESCE(SUM(total),0) v FROM documents WHERE user_id=? AND type IN ('invoice','purchase_bill') AND date>=? GROUP BY ym, type`).all(uid, chartFrom),
+    db.prepare('SELECT COALESCE(SUM(amount),0) v FROM expenses WHERE user_id=? AND date>=?').get(uid, monthStart),
+    db.prepare("SELECT COALESCE(SUM(p.amount),0) v FROM payments p JOIN documents d ON d.id=p.document_id WHERE p.user_id=? AND d.type='invoice' AND p.date>=?").get(uid, d90),
+    db.prepare('SELECT logo FROM companies WHERE user_id=?').get(uid),
+    db.prepare('SELECT type, COUNT(*) c FROM parties WHERE user_id=? GROUP BY type').all(uid),
+    db.prepare('SELECT COUNT(*) c FROM items WHERE user_id=?').get(uid),
+    db.prepare('SELECT id,name,stock,min_stock,unit FROM items WHERE user_id=? AND track_stock=1 AND stock<=min_stock ORDER BY stock LIMIT 6').all(uid),
+    db.prepare("SELECT id,type,number,party_name,date,total,status FROM documents WHERE user_id=? AND type IN ('invoice','purchase_bill') ORDER BY id DESC LIMIT 6").all(uid),
+  ]);
+  const t = Object.fromEntries(byType.map((r) => [r.type, r]));
+  const g = (type, k) => t[type]?.[k] || 0;
+  const cnt = Object.fromEntries(partyCounts.map((r) => [r.type, r.c]));
   const monthly = [];
   for (let i = 5; i >= 0; i--) {
-    const s = new Date(now.getFullYear(), now.getMonth() - i, 1), e = new Date(now.getFullYear(), now.getMonth() - i + 1, 0);
-    const f = s.toISOString().slice(0, 10), t = e.toISOString().slice(0, 10);
-    monthly.push({ month: s.toLocaleString('en-IN', { month: 'short' }), sales: await sum(uid, 'invoice', 'total', f, t), purchases: await sum(uid, 'purchase_bill', 'total', f, t) });
+    const d = new Date(y, m - i, 1), key = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}`;
+    const v = (type) => monthRows.find((r) => r.ym === key && r.type === type)?.v || 0;
+    monthly.push({ month: d.toLocaleString('en-IN', { month: 'short' }), sales: v('invoice'), purchases: v('purchase_bill') });
   }
   return {
-    salesThisMonth: await sum(uid, 'invoice', 'total', monthStart, '9999-12-31'),
-    purchasesThisMonth: await sum(uid, 'purchase_bill', 'total', monthStart, '9999-12-31'),
-    expensesThisMonth: (await db.prepare('SELECT COALESCE(SUM(amount),0) v FROM expenses WHERE user_id=? AND date>=?').get(uid, monthStart)).v,
-    paid90: (await db.prepare("SELECT COALESCE(SUM(p.amount),0) v FROM payments p JOIN documents d ON d.id=p.document_id WHERE p.user_id=? AND d.type='invoice' AND p.date>=?").get(uid, new Date(Date.now() - 90 * 864e5).toISOString().slice(0, 10))).v,
-    invoiced90: (await db.prepare("SELECT COALESCE(SUM(total),0) v FROM documents WHERE user_id=? AND type='invoice' AND date>=?").get(uid, new Date(Date.now() - 90 * 864e5).toISOString().slice(0, 10))).v,
-    hasLogo: !!(await db.prepare('SELECT logo FROM companies WHERE user_id=?').get(uid)).logo,
-    receivable: r2(recv), payable: r2(pay), overdueCount: overdue.c, overdueAmount: r2(overdue.v), monthly,
-    counts: {
-      customers: (await db.prepare("SELECT COUNT(*) c FROM parties WHERE user_id=? AND type='customer'").get(uid)).c,
-      vendors: (await db.prepare("SELECT COUNT(*) c FROM parties WHERE user_id=? AND type='vendor'").get(uid)).c,
-      items: (await db.prepare('SELECT COUNT(*) c FROM items WHERE user_id=?').get(uid)).c,
-      invoices: (await db.prepare("SELECT COUNT(*) c FROM documents WHERE user_id=? AND type='invoice'").get(uid)).c,
-    },
-    lowStock: await db.prepare('SELECT id,name,stock,min_stock,unit FROM items WHERE user_id=? AND track_stock=1 AND stock<=min_stock ORDER BY stock LIMIT 6').all(uid),
-    recent: await db.prepare("SELECT id,type,number,party_name,date,total,status FROM documents WHERE user_id=? AND type IN ('invoice','purchase_bill') ORDER BY id DESC LIMIT 6").all(uid),
+    salesThisMonth: g('invoice', 'month_total'),
+    purchasesThisMonth: g('purchase_bill', 'month_total'),
+    expensesThisMonth: expenses.v, paid90: paid90.v, invoiced90: g('invoice', 'd90_total'),
+    hasLogo: !!company_?.logo,
+    receivable: r2(g('invoice', 'due') - g('credit_note', 'total')),
+    payable: r2(g('purchase_bill', 'due') - g('debit_note', 'total')),
+    overdueCount: g('invoice', 'overdue_n'), overdueAmount: r2(g('invoice', 'overdue_v')), monthly,
+    counts: { customers: cnt.customer || 0, vendors: cnt.vendor || 0, items: itemCount.c, invoices: g('invoice', 'n') },
+    lowStock, recent,
   };
 }));
 
 app.get('/api/reports/gst', wrap(async (req) => {
   const { from, to } = range(req), uid = req.uid;
   const agg = async (type) => await db.prepare(`SELECT COALESCE(SUM(taxable),0) taxable, COALESCE(SUM(cgst),0) cgst, COALESCE(SUM(sgst),0) sgst, COALESCE(SUM(igst),0) igst, COALESCE(SUM(total),0) total, COUNT(*) count FROM documents WHERE user_id=? AND type=? AND date BETWEEN ? AND ?`).get(uid, type, from, to);
-  const out = { sales: await agg('invoice'), creditNotes: await agg('credit_note'), purchases: await agg('purchase_bill'), debitNotes: await agg('debit_note') };
+  const byRateP = db.prepare(`SELECT di.gst_rate rate, SUM(di.taxable) taxable, SUM(di.tax) tax FROM document_items di JOIN documents d ON d.id=di.document_id WHERE d.user_id=? AND d.type='invoice' AND d.date BETWEEN ? AND ? GROUP BY di.gst_rate ORDER BY di.gst_rate`).all(uid, from, to);
+  const hsnP = db.prepare(`SELECT di.hsn, SUM(di.qty) qty, SUM(di.taxable) taxable, SUM(di.tax) tax FROM document_items di JOIN documents d ON d.id=di.document_id WHERE d.user_id=? AND d.type='invoice' AND d.date BETWEEN ? AND ? GROUP BY di.hsn ORDER BY taxable DESC`).all(uid, from, to);
+  const b2bP = db.prepare(`SELECT number,date,party_name,party_gstin,place_of_supply,taxable,cgst,sgst,igst,total FROM documents WHERE user_id=? AND type='invoice' AND party_gstin!='' AND date BETWEEN ? AND ? ORDER BY date`).all(uid, from, to);
+  const b2cP = db.prepare(`SELECT COUNT(*) count, COALESCE(SUM(taxable),0) taxable, COALESCE(SUM(total),0) total FROM documents WHERE user_id=? AND type='invoice' AND party_gstin='' AND date BETWEEN ? AND ?`).get(uid, from, to);
+    const [sales, creditNotes, purchases, debitNotes, byRate, hsn, b2b, b2c] = await Promise.all([agg('invoice'), agg('credit_note'), agg('purchase_bill'), agg('debit_note'), byRateP, hsnP, b2bP, b2cP]);
+  const out = { sales, creditNotes, purchases, debitNotes };
   const tax = (a) => a.cgst + a.sgst + a.igst;
   const outputTax = tax(out.sales) - tax(out.creditNotes), inputTax = tax(out.purchases) - tax(out.debitNotes);
-  const byRate = await db.prepare(`SELECT di.gst_rate rate, SUM(di.taxable) taxable, SUM(di.tax) tax FROM document_items di JOIN documents d ON d.id=di.document_id WHERE d.user_id=? AND d.type='invoice' AND d.date BETWEEN ? AND ? GROUP BY di.gst_rate ORDER BY di.gst_rate`).all(uid, from, to);
-  const hsn = await db.prepare(`SELECT di.hsn, SUM(di.qty) qty, SUM(di.taxable) taxable, SUM(di.tax) tax FROM document_items di JOIN documents d ON d.id=di.document_id WHERE d.user_id=? AND d.type='invoice' AND d.date BETWEEN ? AND ? GROUP BY di.hsn ORDER BY taxable DESC`).all(uid, from, to);
-  const b2b = await db.prepare(`SELECT number,date,party_name,party_gstin,place_of_supply,taxable,cgst,sgst,igst,total FROM documents WHERE user_id=? AND type='invoice' AND party_gstin!='' AND date BETWEEN ? AND ? ORDER BY date`).all(uid, from, to);
-  const b2c = await db.prepare(`SELECT COUNT(*) count, COALESCE(SUM(taxable),0) taxable, COALESCE(SUM(total),0) total FROM documents WHERE user_id=? AND type='invoice' AND party_gstin='' AND date BETWEEN ? AND ?`).get(uid, from, to);
   return { ...out, outputTax: r2(outputTax), inputTax: r2(inputTax), netPayable: r2(outputTax - inputTax), byRate, hsn, b2b, b2c };
 }));
 
 app.get('/api/reports/sales', wrap(async (req) => {
   const { from, to } = range(req);
   const type = req.query.side === 'purchase' ? 'purchase_bill' : 'invoice';
-  const byParty = await db.prepare(`SELECT party_name, COUNT(*) count, SUM(taxable) taxable, SUM(total) total, SUM(paid) paid FROM documents WHERE user_id=? AND type=? AND date BETWEEN ? AND ? GROUP BY party_id, party_name ORDER BY total DESC`).all(req.uid, type, from, to);
-  const byItem = await db.prepare(`SELECT di.name, SUM(di.qty) qty, SUM(di.taxable) taxable FROM document_items di JOIN documents d ON d.id=di.document_id WHERE d.user_id=? AND d.type=? AND d.date BETWEEN ? AND ? GROUP BY di.name ORDER BY taxable DESC LIMIT 20`).all(req.uid, type, from, to);
+  const byPartyP = db.prepare(`SELECT party_name, COUNT(*) count, SUM(taxable) taxable, SUM(total) total, SUM(paid) paid FROM documents WHERE user_id=? AND type=? AND date BETWEEN ? AND ? GROUP BY party_id, party_name ORDER BY total DESC`).all(req.uid, type, from, to);
+  const byItemP = db.prepare(`SELECT di.name, SUM(di.qty) qty, SUM(di.taxable) taxable FROM document_items di JOIN documents d ON d.id=di.document_id WHERE d.user_id=? AND d.type=? AND d.date BETWEEN ? AND ? GROUP BY di.name ORDER BY taxable DESC LIMIT 20`).all(req.uid, type, from, to);
+  const [byParty, byItem] = await Promise.all([byPartyP, byItemP]);
   return { byParty, byItem };
 }));
 
@@ -619,8 +727,14 @@ app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
 // Serve the built React app (client/dist) from the same server, with SPA fallback for deep links.
 const dist = fileURLToPath(new URL('../../client/dist', import.meta.url));
 if (fs.existsSync(path.join(dist, 'index.html'))) {
-  app.use(express.static(dist, { maxAge: '1h', index: false }));
-  app.get(/^\/(?!api(\/|$)).*/, (req, res) => res.sendFile(path.join(dist, 'index.html')));
+  // Hashed files under /assets never change, so browsers may cache them for a year; index.html must always be re-checked.
+  app.use(express.static(dist, {
+    index: false,
+    setHeaders: (res, file) => {
+      res.setHeader('Cache-Control', file.includes(`${path.sep}assets${path.sep}`) ? 'public, max-age=31536000, immutable' : 'no-cache');
+    },
+  }));
+  app.get(/^\/(?!api(\/|$)).*/, (req, res) => { res.set('Cache-Control', 'no-cache'); res.sendFile(path.join(dist, 'index.html')); });
 }
 
 // eslint-disable-next-line no-unused-vars

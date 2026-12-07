@@ -1,19 +1,26 @@
 import { useState } from 'react'
 import { api } from '../api'
-import { useApi, useDebounced } from '../useApi'
+import Pager from '../components/Pager'
+import { usePage, usePaged, useDebounced } from '../useApi'
+import ImportModal from '../components/ImportModal'
 import ItemForm from '../components/ItemForm'
+import Icon from '../components/Icon'
 import { inr } from '../util'
 
+const PAGE = 25
+
 export default function Items() {
-  const [q, setQ] = useState(''), [edit, setEdit] = useState(null)
-  const { data: rows, error: err, reload: load } = useApi(`/items?q=${encodeURIComponent(useDebounced(q))}`)
+  const [q, setQ] = useState(''), [edit, setEdit] = useState(null), [importing, setImporting] = useState(false)
+  const url = `/items?q=${encodeURIComponent(useDebounced(q))}`
+  const [page, setPage] = usePage(url)
+  const { data: rows, total, error: err, loading, reload: load } = usePaged(url, page, PAGE)
   const del = async (i) => { if (confirm(`Delete ${i.name}? Past documents keep their lines.`)) { await api.del(`/items/${i.id}`); load() } }
   return (
     <>
-      <div className="pagehead"><h1>Items &amp; inventory</h1><button className="btn primary" onClick={() => setEdit({})}>+ Add item</button></div>
+      <div className="pagehead"><h1>Items &amp; inventory</h1><div className="row"><button className="btn" onClick={() => setImporting(true)}><Icon name="upload" /> Import</button><button className="btn primary" onClick={() => setEdit({})}>+ Add item</button></div></div>
       {err && <div className="alert err">{err}</div>}
       <div className="toolbar"><input placeholder="Search name or HSN…" value={q} onChange={(e) => setQ(e.target.value)} /></div>
-      <div className="card tbl">
+      <div className={'card tbl' + (loading ? ' dim' : '')}>
         {!rows ? <div className="empty">Loading…</div> : rows.length === 0 ? <div className="empty"><b>No items yet</b>Add products or services you sell.</div> : (
           <table><thead><tr><th>Item</th><th>HSN/SAC</th><th className="right">Sale price</th><th className="right">Purchase</th><th>GST</th><th className="right">Stock</th><th /></tr></thead>
             <tbody>{rows.map((i) => {
@@ -22,7 +29,9 @@ export default function Items() {
                 <td className="right">{i.track_stock ? <span className={'badge ' + (low ? 'unpaid' : 'paid')}>{i.stock} {i.unit}</span> : <span className="muted small">Service</span>}</td>
                 <td className="right nowrap"><button className="btn sm" onClick={() => setEdit(i)}>Edit</button> <button className="btn sm danger" onClick={() => del(i)}>Delete</button></td></tr>)
             })}</tbody></table>)}
+        <Pager page={page} size={PAGE} total={total} onPage={setPage} loading={loading} />
       </div>
+      {importing && <ImportModal kind="items" onClose={() => setImporting(false)} onDone={() => { setImporting(false); load() }} />}
       {edit && <ItemForm item={edit.id ? edit : null} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); load() }} />}
     </>
   )

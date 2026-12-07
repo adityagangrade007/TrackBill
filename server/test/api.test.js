@@ -96,6 +96,21 @@ test('stock: invoice reduces, edit adjusts, delete restores; purchase bill adds;
   assert.equal(await stock(c), 32);
 });
 
+test('duplicate: copies lines, gets a new number and today\'s date, and starts unpaid with no IRN', async () => {
+  const c = await setup();
+  const d = (await inv(c, 3, { date: '2020-01-10', due_date: '2020-01-25' })).body;
+  await call('POST', `/documents/${d.id}/payments`, { token: c.token, body: { amount: 100 } });
+  await call('POST', `/documents/${d.id}/einvoice`, { token: c.token });
+  const copy = (await call('POST', `/documents/${d.id}/duplicate`, { token: c.token })).body;
+  assert.notEqual(copy.id, d.id); assert.notEqual(copy.number, d.number);
+  assert.equal(copy.type, 'invoice'); assert.equal(copy.total, d.total); assert.equal(copy.items.length, 1);
+  assert.equal(copy.items[0].qty, 3); assert.equal(copy.paid, 0); assert.equal(copy.status, 'unpaid'); assert.equal(copy.irn, '');
+  assert.equal(copy.date, new Date().toISOString().slice(0, 10)); assert.ok(copy.due_date > copy.date, 'due date keeps the same 15-day gap');
+  assert.equal(await stock(c), 4, 'a duplicated invoice is a real invoice, so stock drops again (10 - 3 - 3)');
+  const other = await setup();
+  assert.equal((await call('POST', `/documents/${d.id}/duplicate`, { token: other.token })).status, 404, 'cannot copy another business\'s document');
+});
+
 test('quotation, challan and PO do not move stock', async () => {
   const c = await setup();
   for (const type of ['quotation', 'proforma', 'challan', 'purchase_order']) {
@@ -204,6 +219,13 @@ test('public share link works without login and can be turned off; leaks no user
   assert.equal((await call('GET', '/public/nonexistent')).status, 404);
 });
 
+test('health: reports the database kind; ?probe=1 adds three query timings', async () => {
+  const plain = await call('GET', '/health');
+  assert.equal(plain.status, 200); assert.equal(plain.body.ok, true); assert.equal(plain.body.db, 'memory'); assert.equal(plain.body.dbProbeMs, undefined);
+  const probe = (await call('GET', '/health?probe=1')).body;
+  assert.equal(probe.dbProbeMs.length, 3); assert.ok(probe.dbProbeMs.every((m) => Number.isFinite(m) && m >= 0));
+});
+
 test('expenses, account and password change', async () => {
   const c = await setup();
   assert.equal((await call('POST', '/expenses', { token: c.token, body: { amount: 0 } })).status, 400);
@@ -281,4 +303,151 @@ test('super admin: reset password works, enforces length, and cannot target the 
   assert.equal((await call('POST', '/auth/login', { body: { email: biz.email, password: 'newTempPass1' } })).status, 200);
   const bossId = (await call('GET', '/me', { token: boss })).body.user.id;
   assert.equal((await call('POST', `/admin/users/${bossId}/reset-password`, { token: boss, body: { password: 'hackedPass1' } })).status, 404);
+});
+
+const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+test('paging: limit/offset with X-Total-Count and X-Total-Sum; no limit returns everything', async () => {
+  const c = await setup();
+  for (let i = 0; i < 7; i++) await inv(c, 1); // each 118
+  const page = async (qs) => { const r = await fetch(`${base}/documents?type=invoice${qs}`, { headers: { authorization: `Bearer ${c.token}` } }); return { rows: await r.json(), count: r.headers.get('x-total-count'), sum: r.headers.get('x-total-sum') }; };
+  const p1 = await page('&limit=3&offset=0'), p3 = await page('&limit=3&offset=6'), all = await page('');
+  assert.equal(p1.rows.length, 3); assert.equal(p1.count, '7'); assert.equal(p1.sum, '826');
+  assert.equal(p3.rows.length, 1);
+  assert.equal(new Set([...p1.rows, ...(await page('&limit=3&offset=3')).rows, ...p3.rows].map((r) => r.id)).size, 7, 'pages do not overlap or skip');
+  assert.equal(all.rows.length, 7); assert.equal(all.count, null, 'no header without paging');
+  assert.equal((await page('&limit=999999')).rows.length, 7, 'huge limit is capped, not an error');
+  assert.equal((await page('&limit=3&offset=100')).rows.length, 0);
+  // filters apply to the count too
+  assert.equal((await page('&limit=3&status=paid')).count, '0');
+  // parties and items
+  for (let i = 0; i < 4; i++) await call('POST', '/parties', { token: c.token, body: { type: 'customer', name: 'P' + i } });
+  const pr = await fetch(`${base}/parties?type=customer&limit=2`, { headers: { authorization: `Bearer ${c.token}` } });
+  assert.equal((await pr.json()).length, 2); assert.equal(pr.headers.get('x-total-count'), '6');
+  const ir = await fetch(`${base}/items?limit=1`, { headers: { authorization: `Bearer ${c.token}` } });
+  assert.equal(ir.headers.get('x-total-count'), '1');
+});
+
+test('dashboard: totals, receivable, overdue, counts and the 6-month chart are correct', async () => {
+  const c = await setup();
+  const now = new Date();
+  const twoMonthsAgo = ymd(new Date(now.getFullYear(), now.getMonth() - 2, 15));
+  const thisMonth = ymd(new Date(now.getFullYear(), now.getMonth(), 1));
+  const a = (await inv(c, 10, { date: thisMonth, due_date: '2020-01-01' })).body; // 1180, overdue
+  await inv(c, 5, { date: twoMonthsAgo });                                      // 590, older month
+  await call('POST', `/documents/${a.id}/payments`, { token: c.token, body: { amount: 180 } });
+  const vendor = (await call('POST', '/parties', { token: c.token, body: { type: 'vendor', name: 'V' } })).body;
+  await call('POST', '/documents', { token: c.token, body: { type: 'purchase_bill', date: thisMonth, party_id: vendor.id, items: [{ name: 'p', qty: 1, rate: 1000, gst_rate: 0 }] } });
+  await call('POST', '/documents', { token: c.token, body: { type: 'credit_note', party_id: c.cust.id, items: [{ name: 'r', qty: 1, rate: 100, gst_rate: 0 }] } });
+  await call('POST', '/expenses', { token: c.token, body: { amount: 250, date: thisMonth } });
+  const d = (await call('GET', '/reports/dashboard', { token: c.token })).body;
+  assert.equal(d.salesThisMonth, 1180);
+  assert.equal(d.purchasesThisMonth, 1000);
+  assert.equal(d.expensesThisMonth, 250);
+  assert.equal(d.receivable, 1180 - 180 + 590 - 100, 'unpaid invoices minus credit notes');
+  assert.equal(d.payable, 1000);
+  assert.equal(d.overdueCount, 1); assert.equal(d.overdueAmount, 1000);
+  assert.equal(d.paid90, 180); assert.equal(d.invoiced90, 1770);
+  assert.deepEqual(d.counts, { customers: 2, vendors: 1, items: 1, invoices: 2 });
+  assert.equal(d.monthly.length, 6);
+  assert.equal(d.monthly[5].sales, 1180); assert.equal(d.monthly[5].purchases, 1000);
+  assert.equal(d.monthly[3].sales, 590, 'invoice from two months ago lands in its own month');
+  assert.equal(d.monthly[4].sales, 0);
+  assert.ok(Array.isArray(d.recent) && d.recent.length === 3);
+  assert.equal(d.hasLogo, false);
+});
+
+test('dashboard: a brand-new business gets zeros, not errors', async () => {
+  const { token } = await signup();
+  const d = (await call('GET', '/reports/dashboard', { token })).body;
+  assert.equal(d.salesThisMonth, 0); assert.equal(d.receivable, 0); assert.equal(d.monthly.length, 6);
+  assert.deepEqual(d.counts, { customers: 0, vendors: 0, items: 0, invoices: 0 });
+});
+
+test('access changes apply immediately even though users are cached', async () => {
+  const o = await setup();
+  const email = `cache${++n}@t.in`;
+  const created = (await call('POST', '/users', { token: o.token, body: { name: 'c', email, password: 'secret1', role: 'staff' } })).body;
+  const tok = (await call('POST', '/auth/login', { body: { email, password: 'secret1' } })).body.token;
+  assert.equal((await call('GET', '/items', { token: tok })).status, 200);   // warms the cache
+  assert.equal((await call('POST', '/parties', { token: tok, body: { type: 'customer', name: 'x' } })).status, 200);
+  await call('PATCH', `/users/${created.id}`, { token: o.token, body: { role: 'accountant' } });
+  assert.equal((await call('POST', '/parties', { token: tok, body: { type: 'customer', name: 'y' } })).status, 403, 'role downgrade is instant');
+  assert.equal((await call('GET', '/reports/gst', { token: tok })).status, 200);
+  await call('DELETE', `/users/${created.id}`, { token: o.token });
+  assert.equal((await call('GET', '/items', { token: tok })).status, 401, 'removed user is locked out instantly');
+});
+
+test('import customers: creates valid rows, skips duplicates, reports bad rows with their row number', async () => {
+  const c = await setup(); // already has a customer named "Cust" and "Far"
+  const rows = [
+    { name: 'Alpha Traders', gstin: '29abcde1234f1z5', state: 'kerala', phone: '98 1', email: 'a@x.in' }, // row 2: gstin upper-cased, state normalised
+    { name: 'cust' },                                   // row 3: duplicate of existing (case-insensitive)
+    { name: 'Beta', gstin: 'NOTAGSTIN' },               // row 4: invalid gstin
+    { name: '' },                                       // row 5: missing name
+    { name: 'Gamma', state: 'Atlantis' },               // row 6: unknown state
+    { name: 'Alpha Traders' },                          // row 7: duplicate within the file
+    { name: 'Delta', email: 'nope' },                   // row 8: bad email
+    { name: 'Epsilon', city: 'Pune', state: 'Maharashtra' },
+  ];
+  const r = (await call('POST', '/import/customers', { token: c.token, body: { rows } })).body;
+  assert.equal(r.created, 2); assert.equal(r.skipped, 2); assert.equal(r.errorCount, 4);
+  assert.deepEqual(r.errors.map((e) => e.row), [4, 5, 6, 8]);
+  assert.match(r.errors[0].message, /GSTIN/); assert.match(r.errors[2].message, /Atlantis/);
+  const list = (await call('GET', '/parties?type=customer', { token: c.token })).body;
+  const alpha = list.find((p) => p.name === 'Alpha Traders');
+  assert.equal(alpha.gstin, '29ABCDE1234F1Z5'); assert.equal(alpha.state, 'Kerala');
+  assert.equal(list.length, 4, 'Cust, Far, Alpha, Epsilon');
+  // running the same file again creates nothing new
+  const again = (await call('POST', '/import/customers', { token: c.token, body: { rows } })).body;
+  assert.equal(again.created, 0); assert.equal(again.skipped, 4);
+});
+
+test('import vendors: same name may exist as a customer; vendors are kept separate', async () => {
+  const c = await setup();
+  const r = (await call('POST', '/import/vendors', { token: c.token, body: { rows: [{ name: 'Cust' }, { name: 'Supplier One' }] } })).body;
+  assert.equal(r.created, 2);
+  assert.equal((await call('GET', '/parties?type=vendor', { token: c.token })).body.length, 2);
+  assert.equal((await call('GET', '/parties?type=customer', { token: c.token })).body.length, 2, 'customers untouched');
+});
+
+test('import items: parses prices like "1,250" and "18%", handles services, rejects bad GST rates and numbers', async () => {
+  const c = await setup(); // has "Widget"
+  const rows = [
+    { name: 'Laptop', sale_price: '₹ 1,25,000', purchase_price: '1,00,000.50', gst_rate: '18%', stock: '5', min_stock: '2', hsn: '8471', unit: 'pcs' },
+    { name: 'Installation', type: 'Service', sale_price: '500', stock: '99' },
+    { name: 'Widget', sale_price: '1' },                     // duplicate
+    { name: 'Odd', gst_rate: '17' },                          // invalid rate
+    { name: 'Bad', sale_price: 'abc' },                       // not a number
+    { name: 'Neg', sale_price: '-5' },                        // negative
+    { name: 'Defaults' },                                     // blank rate -> 18
+  ];
+  const r = (await call('POST', '/import/items', { token: c.token, body: { rows } })).body;
+  assert.equal(r.created, 3); assert.equal(r.skipped, 1); assert.deepEqual(r.errors.map((e) => e.row), [5, 6, 7]);
+  const items = (await call('GET', '/items', { token: c.token })).body;
+  const laptop = items.find((i) => i.name === 'Laptop'), svc = items.find((i) => i.name === 'Installation'), def = items.find((i) => i.name === 'Defaults');
+  assert.equal(laptop.sale_price, 125000); assert.equal(laptop.purchase_price, 100000.5); assert.equal(laptop.gst_rate, 18); assert.equal(laptop.stock, 5); assert.equal(laptop.unit, 'PCS');
+  assert.equal(svc.track_stock, 0); assert.equal(svc.stock, 0, 'services carry no stock');
+  assert.equal(def.gst_rate, 18); assert.equal(def.unit, 'NOS');
+});
+
+test('import: limits, bad input, permissions and tenant separation', async () => {
+  const c = await setup(), other = await setup();
+  assert.equal((await call('POST', '/import/customers', { token: c.token, body: { rows: [] } })).status, 400);
+  assert.equal((await call('POST', '/import/customers', { token: c.token, body: {} })).status, 400);
+  assert.equal((await call('POST', '/import/customers', { token: c.token, body: { rows: Array.from({ length: 2001 }, (_, i) => ({ name: 'n' + i })) } })).status, 400);
+  assert.equal((await call('POST', '/import/nonsense', { token: c.token, body: { rows: [{ name: 'x' }] } })).status, 404);
+  const weird = (await call('POST', '/import/customers', { token: c.token, body: { rows: [null, 5, 'text', { name: 'Ok' }] } })).body;
+  assert.equal(weird.created, 1); assert.equal(weird.errorCount, 3);
+  // 2000 rows is allowed and fast enough
+  const big = (await call('POST', '/import/items', { token: c.token, body: { rows: Array.from({ length: 2000 }, (_, i) => ({ name: 'Bulk ' + i, sale_price: i })) } })).body;
+  assert.equal(big.created, 2000);
+  // another business can import the same names, and never sees these
+  assert.equal((await call('POST', '/import/items', { token: other.token, body: { rows: [{ name: 'Bulk 1' }] } })).body.created, 1);
+  assert.equal((await call('GET', '/items?limit=1', { token: other.token })).status, 200);
+  // roles: staff can import, accountant cannot
+  const mk = async (role) => { const email = `${role}${++n}@t.in`; await call('POST', '/users', { token: c.token, body: { name: role, email, password: 'secret1', role } }); return (await call('POST', '/auth/login', { body: { email, password: 'secret1' } })).body.token; };
+  assert.equal((await call('POST', '/import/customers', { token: await mk('staff'), body: { rows: [{ name: 'By staff' }] } })).status, 200);
+  assert.equal((await call('POST', '/import/customers', { token: await mk('accountant'), body: { rows: [{ name: 'By acct' }] } })).status, 403);
+  assert.equal((await call('POST', '/import/customers', { body: { rows: [{ name: 'anon' }] } })).status, 401);
 });

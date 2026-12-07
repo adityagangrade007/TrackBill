@@ -1,14 +1,21 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../api'
-import { useApi, useDebounced } from '../useApi'
+import Pager from '../components/Pager'
+import { usePage, usePaged, useDebounced } from '../useApi'
+import ImportModal from '../components/ImportModal'
 import PartyForm from '../components/PartyForm'
+import Icon from '../components/Icon'
 import { inr } from '../util'
 
+const PAGE = 25
+
 export default function Parties({ type }) {
-  const [q, setQ] = useState(''), [edit, setEdit] = useState(null), [actionErr, setErr] = useState('')
+  const [q, setQ] = useState(''), [edit, setEdit] = useState(null), [importing, setImporting] = useState(false), [actionErr, setErr] = useState('')
   const label = type === 'vendor' ? 'Vendor' : 'Customer'
-  const { data: rows, error, reload: load } = useApi(`/parties?type=${type}&q=${encodeURIComponent(useDebounced(q))}`)
+  const url = `/parties?type=${type}&q=${encodeURIComponent(useDebounced(q))}`
+  const [page, setPage] = usePage(url)
+  const { data: rows, total, error, loading, reload: load } = usePaged(url, page, PAGE)
   const err = actionErr || error
   const del = async (p) => {
     if (!confirm(`Delete ${p.name}?`)) return
@@ -16,17 +23,19 @@ export default function Parties({ type }) {
   }
   return (
     <>
-      <div className="pagehead"><h1>{label}s</h1><button className="btn primary" onClick={() => setEdit({})}>+ Add {label.toLowerCase()}</button></div>
+      <div className="pagehead"><h1>{label}s</h1><div className="row"><button className="btn" onClick={() => setImporting(true)}><Icon name="upload" /> Import</button><button className="btn primary" onClick={() => setEdit({})}>+ Add {label.toLowerCase()}</button></div></div>
       {err && <div className="alert err">{err}</div>}
       <div className="toolbar"><input placeholder="Search name, GSTIN or phone…" value={q} onChange={(e) => setQ(e.target.value)} /></div>
-      <div className="card tbl">
+      <div className={'card tbl' + (loading ? ' dim' : '')}>
         {!rows ? <div className="empty">Loading…</div> : rows.length === 0 ? <div className="empty"><b>No {label.toLowerCase()}s found</b>Add your first {label.toLowerCase()} to start billing.</div> : (
           <table><thead><tr><th>Name</th><th>GSTIN</th><th>Contact</th><th>State</th><th className="right">{type === 'vendor' ? 'You owe' : 'Owes you'}</th><th /></tr></thead>
             <tbody>{rows.map((p) => (
               <tr key={p.id}><td><b>{p.name}</b><div className="small muted">{p.contact_person}</div></td><td>{p.gstin || '—'}</td>
                 <td>{p.phone || '—'}<div className="small muted">{p.email}</div></td><td>{p.state || '—'}</td><td className="right">{inr(p.balance)}</td>
                 <td className="right nowrap"><Link className="btn sm" to={`/app/parties/${p.id}/statement`}>Statement</Link> <button className="btn sm" onClick={() => setEdit(p)}>Edit</button> <button className="btn sm danger" onClick={() => del(p)}>Delete</button></td></tr>))}</tbody></table>)}
+        <Pager page={page} size={PAGE} total={total} onPage={setPage} loading={loading} />
       </div>
+      {importing && <ImportModal kind={type === 'vendor' ? 'vendors' : 'customers'} onClose={() => setImporting(false)} onDone={() => { setImporting(false); load() }} />}
       {edit && <PartyForm type={type} party={edit.id ? edit : null} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); load() }} />}
     </>
   )

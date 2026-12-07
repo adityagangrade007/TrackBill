@@ -18,6 +18,7 @@ export default function DocView() {
   if (!d || !cfg || String(d.id) !== String(id)) return <div className="empty">Loading…</div>
   const co = d.company, balance = d.total - d.paid
   const run = async (fn, ok) => { setErr(''); setMsg(''); try { const r = await fn(); if (r?.id && r.type) setD((p) => ({ ...p, ...r })); if (ok) setMsg(ok); return r } catch (e) { setErr(e.message) } }
+  const duplicate = async () => { const r = await run(() => api.post(`/documents/${id}/duplicate`)); if (r?.id) nav(`/app/d/${type}/${r.id}`) }
   const convert = async () => { const r = await run(() => api.post(`/documents/${id}/convert`)); if (r?.id) nav(`/app/d/${r.type}/${r.id}`) }
   const del = async () => {
     if (!confirm(`Delete ${d.number}? Stock changes will be reversed.`)) return
@@ -35,6 +36,7 @@ export default function DocView() {
           {cfg.convert && d.status !== 'converted' && <button className="btn primary" onClick={convert}>{cfg.convert}</button>}
           {einv && <button className="btn" onClick={() => run(() => api.post(`/documents/${id}/einvoice`), 'E-invoice IRN generated (demo mode).')}>{d.irn ? <><Icon name="check" /> IRN generated</> : <><Icon name="filecheck" /> Generate e-invoice</>}</button>}
           {einv && <button className="btn" onClick={() => run(() => api.post(`/documents/${id}/eway`), 'E-way bill generated (demo mode).')}>{d.eway_no ? <><Icon name="check" /> E-way generated</> : <><Icon name="truck" /> E-way bill</>}</button>}
+          <button className="btn" onClick={duplicate}><Icon name="copy" /> Duplicate</button>
           {d.status !== 'converted' && <Link className="btn" to={`/app/d/${type}/${id}/edit`}>Edit</Link>}
           <button className="btn danger" onClick={del}>Delete</button>
         </div>

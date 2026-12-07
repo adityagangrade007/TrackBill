@@ -17,7 +17,7 @@ npm run seed                         # optional demo data: demo@trackbill.in / d
 ```bash
 npm run check    # lint + all tests + production build (also runs in GitHub Actions)
 npm run lint
-npm test         # server: 27 unit/API tests (in-memory DB) · client: 4 tests incl. client/server tax-maths parity
+npm test         # server: 39 unit/API tests (in-memory DB) · client: 11 tests incl. client/server tax-maths parity
 ```
 
 ## Features
@@ -29,7 +29,9 @@ npm test         # server: 27 unit/API tests (in-memory DB) · client: 4 tests i
 - Automatic stock movement (reversed on edit/delete); conversions (quotation/proforma/challan → invoice, PO → purchase bill)
 - Part/full payments, overdue tracking, ageing buckets, customer/vendor statements
 - **Platform super admin:** created from `SUPERADMIN_EMAIL` / `SUPERADMIN_PASSWORD`; sees all businesses and usage stats, can suspend/reactivate a business (blocks its whole team) and set a temporary password for locked-out users
-- Expenses, company logo, print / save as PDF
+- **Bulk import** of customers, vendors and items from CSV (template download, forgiving column names, duplicates skipped, per-row error report)
+- Expenses, company logo, print / save as PDF, **duplicate** any document
+- **Fast by design:** dashboard and reports run their queries in parallel (one database round trip instead of ~30), lists are paged, responses are gzip-compressed, hashed assets are cached for a year and each screen loads on demand
 - **Share:** public read-only link per document (can be turned off), WhatsApp and email-app buttons
 - **Reports:** GST summary, rate-wise and HSN summaries, B2B list, sales/purchases by party and item, receivables/payables, stock value; CSV export of core data
 

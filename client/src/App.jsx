@@ -1,25 +1,31 @@
-import { useEffect, useState, useCallback } from 'react'
-import { Navigate, Route, Routes } from 'react-router-dom'
+import { lazy, Suspense, useEffect, useState, useCallback } from 'react'
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { api, getToken, setToken } from './api'
 import { AuthCtx } from './auth'
+import ErrorBoundary from './components/ErrorBoundary'
 import Landing from './pages/Landing'
-import { Login, Signup } from './pages/Auth'
-import Layout from './components/Layout'
-import Dashboard from './pages/Dashboard'
-import Parties from './pages/Parties'
-import Items from './pages/Items'
-import DocList from './pages/DocList'
-import DocForm from './pages/DocForm'
-import DocView from './pages/DocView'
-import Expenses from './pages/Expenses'
-import Statement from './pages/Statement'
-import Payments from './pages/Payments'
-import Reports from './pages/Reports'
-import PublicDoc from './pages/PublicDoc'
-import Admin from './pages/Admin'
-import Settings from './pages/Settings'
+
+const Login = lazy(() => import('./pages/Auth').then((m) => ({ default: m.Login })))
+const Signup = lazy(() => import('./pages/Auth').then((m) => ({ default: m.Signup })))
+const Layout = lazy(() => import('./components/Layout'))
+const Dashboard = lazy(() => import('./pages/Dashboard'))
+const Parties = lazy(() => import('./pages/Parties'))
+const Items = lazy(() => import('./pages/Items'))
+const DocList = lazy(() => import('./pages/DocList'))
+const DocForm = lazy(() => import('./pages/DocForm'))
+const DocView = lazy(() => import('./pages/DocView'))
+const Expenses = lazy(() => import('./pages/Expenses'))
+const Statement = lazy(() => import('./pages/Statement'))
+const Payments = lazy(() => import('./pages/Payments'))
+const Reports = lazy(() => import('./pages/Reports'))
+const PublicDoc = lazy(() => import('./pages/PublicDoc'))
+const Admin = lazy(() => import('./pages/Admin'))
+const Settings = lazy(() => import('./pages/Settings'))
+
+const Loading = () => <div className="empty">Loading…</div>
 
 export default function App() {
+  const { pathname } = useLocation()
   const [me, setMe] = useState(null)
   const [loading, setLoading] = useState(!!getToken())
 
@@ -45,6 +51,8 @@ export default function App() {
 
   return (
     <AuthCtx.Provider value={{ me, login, logout, refresh }}>
+      <ErrorBoundary key={pathname}>
+        <Suspense fallback={<Loading />}>
       <Routes>
         <Route path="/" element={<Landing />} />
         <Route path="/share/:token" element={<PublicDoc />} />
@@ -68,6 +76,8 @@ export default function App() {
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
+        </Suspense>
+      </ErrorBoundary>
     </AuthCtx.Provider>
   )
 }

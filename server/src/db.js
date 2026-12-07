@@ -20,7 +20,12 @@ const client = createClient({ url, authToken: process.env.TURSO_AUTH_TOKEN || un
 const scope = new AsyncLocalStorage(); // holds the open transaction for the current request, if any
 
 const clean = (a) => (a === undefined ? null : typeof a === 'boolean' ? Number(a) : a);
-const run = (sql, args = []) => (scope.getStore() || client).execute({ sql, args: args.map(clean) });
+// DB_LATENCY_MS simulates a remote database's network round trip (for benchmarking only).
+const LATENCY = Number(process.env.DB_LATENCY_MS) || 0;
+const run = async (sql, args = []) => {
+  if (LATENCY) await new Promise((r) => setTimeout(r, LATENCY));
+  return (scope.getStore() || client).execute({ sql, args: args.map(clean) });
+};
 const plain = (rs) => rs.rows.map((r) => Object.fromEntries(rs.columns.map((c, i) => [c, r[i]])));
 
 // Same shape as before, but every call returns a promise: await db.prepare(sql).get(...args)
@@ -33,6 +38,14 @@ export const db = {
       return { changes: r.rowsAffected, lastInsertRowid: Number(r.lastInsertRowid ?? 0) };
     },
   }),
+};
+
+// Run many statements in one round trip (and one transaction). Each item is { sql, args }.
+db.batch = async (statements) => {
+  if (LATENCY) await new Promise((r) => setTimeout(r, LATENCY));
+  const stmts = statements.map((s) => ({ sql: s.sql, args: (s.args || []).map(clean) }));
+  const open = scope.getStore();
+  return open ? open.batch(stmts) : client.batch(stmts, 'write');
 };
 
 // Run fn inside a transaction; every db call made (directly or via helpers) joins it. Rolls back on error.
