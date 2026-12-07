@@ -127,8 +127,9 @@ function Account() {
 export default function Settings() {
   const { me } = useAuth()
   const role = me.user.role
-  const manages = (role === 'owner' || role === 'admin') && !me.user.superadmin // the platform super admin has no business of their own
-  const tabs = [['company', 'Business profile', manages], ['documents', 'Numbering & terms', manages], ['team', 'Team & roles', manages], ['account', 'Account', true]].filter((t) => t[2])
+  const manages = role === 'owner' || role === 'admin'
+  // the platform super admin issues no invoices, so numbering & terms does not apply to them
+  const tabs = [['company', 'Business profile', manages], ['documents', 'Numbering & terms', manages && !me.user.superadmin], ['team', 'Team & roles', manages], ['account', 'Account', true]].filter((t) => t[2])
   const [tab, setTab] = useState(tabs[0][0])
   return (
     <>
