@@ -78,5 +78,22 @@ export const ROLE_INFO = {
   staff: 'Creates and edits documents, customers and items; cannot delete or view reports',
 }
 
+// What each role may do in the UI. Mirrors the server rules in server/src/app.js, which remain the real enforcement.
+const FULL = ['owner', 'admin']
+const CAN = {
+  writeDoc: [...FULL, 'staff', 'sales'],        // create, edit, duplicate, convert, change status, share
+  deleteDoc: FULL,
+  recordPayment: [...FULL, 'staff', 'accountant'],
+  removePayment: [...FULL, 'accountant'],
+  eInvoice: [...FULL, 'staff'],
+  writeParty: [...FULL, 'staff', 'sales'],
+  deleteParty: FULL,
+  writeItem: [...FULL, 'staff'],
+  deleteItem: FULL,
+  importCsv: [...FULL, 'staff'],
+  writeExpense: [...FULL, 'accountant'],
+}
+export const can = (role, action) => (CAN[action] || []).includes(role)
+
 // sidebar icon name per document type (see components/Icon.jsx)
 export const DOC_ICON = { invoice: 'invoice', quotation: 'quote', proforma: 'copy', challan: 'truck', credit_note: 'undo', purchase_order: 'cart', purchase_bill: 'inbox', debit_note: 'redo' }

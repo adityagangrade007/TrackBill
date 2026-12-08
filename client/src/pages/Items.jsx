@@ -5,11 +5,13 @@ import { usePage, usePaged, useDebounced } from '../useApi'
 import ImportModal from '../components/ImportModal'
 import ItemForm from '../components/ItemForm'
 import Icon from '../components/Icon'
-import { inr } from '../util'
+import { useAuth } from '../auth'
+import { can, inr } from '../util'
 
 const PAGE = 25
 
 export default function Items() {
+  const role = useAuth().me?.user.role
   const [q, setQ] = useState(''), [edit, setEdit] = useState(() => (new URLSearchParams(window.location.search).get('new') ? {} : null)), [importing, setImporting] = useState(false)
   const url = `/items?q=${encodeURIComponent(useDebounced(q))}`
   const [page, setPage] = usePage(url)
@@ -17,7 +19,7 @@ export default function Items() {
   const del = async (i) => { if (confirm(`Delete ${i.name}? Past documents keep their lines.`)) { await api.del(`/items/${i.id}`); load() } }
   return (
     <>
-      <div className="pagehead"><h1>Items &amp; inventory</h1><div className="row"><button className="btn" onClick={() => setImporting(true)}><Icon name="upload" /> Import</button><button className="btn primary" onClick={() => setEdit({})}>+ Add item</button></div></div>
+      <div className="pagehead"><h1>Items &amp; inventory</h1>{can(role, 'writeItem') && <div className="row"><button className="btn" onClick={() => setImporting(true)}><Icon name="upload" /> Import</button><button className="btn primary" onClick={() => setEdit({})}>+ Add item</button></div>}</div>
       {err && <div className="alert err">{err}</div>}
       <div className="toolbar"><input placeholder="Search name or HSN…" value={q} onChange={(e) => setQ(e.target.value)} /></div>
       <div className={'card tbl' + (loading ? ' dim' : '')}>
@@ -27,7 +29,7 @@ export default function Items() {
               const low = i.track_stock && i.stock <= i.min_stock
               return (<tr key={i.id}><td><b>{i.name}</b><div className="small muted">{i.description}</div></td><td>{i.hsn || '—'}</td><td className="right">{inr(i.sale_price)}</td><td className="right">{inr(i.purchase_price)}</td><td>{i.gst_rate}%</td>
                 <td className="right">{i.track_stock ? <span className={'badge ' + (low ? 'unpaid' : 'paid')}>{i.stock} {i.unit}</span> : <span className="muted small">Service</span>}</td>
-                <td className="right nowrap"><button className="btn sm" onClick={() => setEdit(i)}>Edit</button> <button className="btn sm danger" onClick={() => del(i)}>Delete</button></td></tr>)
+                <td className="right nowrap">{can(role, 'writeItem') && <button className="btn sm" onClick={() => setEdit(i)}>Edit</button>} {can(role, 'deleteItem') && <button className="btn sm danger" onClick={() => del(i)}>Delete</button>}</td></tr>)
             })}</tbody></table>)}
         <Pager page={page} size={PAGE} total={total} onPage={setPage} loading={loading} />
       </div>

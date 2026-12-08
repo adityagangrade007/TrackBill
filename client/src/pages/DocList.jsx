@@ -2,13 +2,15 @@ import { useState } from 'react'
 import { Link, Navigate, useParams } from 'react-router-dom'
 import Pager from '../components/Pager'
 import { usePage, usePaged, useDebounced } from '../useApi'
-import { DOCS, inr, fmtDate, today } from '../util'
+import { useAuth } from '../auth'
+import { DOCS, can, inr, fmtDate, today } from '../util'
 
 const PAGE = 25
 
 export default function DocList() {
   const { type } = useParams()
   const cfg = DOCS[type]
+  const role = useAuth().me?.user.role
   const [q, setQ] = useState(''), [status, setStatus] = useState('')
   const dq = useDebounced(q)
   const url = `/documents?type=${type}&q=${encodeURIComponent(dq)}${status ? `&status=${status}` : ''}`
@@ -18,7 +20,7 @@ export default function DocList() {
   const statuses = cfg.payable ? ['unpaid', 'partial', 'paid'] : cfg.statuses || []
   return (
     <>
-      <div className="pagehead"><h1>{cfg.plural}</h1><Link className="btn primary" to={`/app/d/${type}/new`}>+ New {cfg.label.toLowerCase()}</Link></div>
+      <div className="pagehead"><h1>{cfg.plural}</h1>{can(role, 'writeDoc') && <Link className="btn primary" to={`/app/d/${type}/new`}>+ New {cfg.label.toLowerCase()}</Link>}</div>
       {err && <div className="alert err">{err}</div>}
       <div className="toolbar">
         <input placeholder="Search number or party…" value={q} onChange={(e) => setQ(e.target.value)} />

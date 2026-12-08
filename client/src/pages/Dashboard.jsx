@@ -3,10 +3,11 @@ import { Link } from 'react-router-dom'
 import { api } from '../api'
 import Icon from '../components/Icon'
 import { useAuth } from '../auth'
-import { inr, inr0, fmtDate, DOCS } from '../util'
+import { inr, inr0, fmtDate, DOCS, can } from '../util'
 
 export default function Dashboard() {
   const { me } = useAuth()
+  const role = me?.user.role
   const [d, setD] = useState(null), [err, setErr] = useState('')
   useEffect(() => { api.get('/reports/dashboard').then(setD).catch((e) => setErr(e.message)) }, [])
   if (err) return <div className="alert err">{err}</div>
@@ -21,7 +22,7 @@ export default function Dashboard() {
   return (
     <>
       <div className="pagehead"><h1>Dashboard</h1>
-        <div className="row"><Link className="btn" to="/app/d/quotation/new">+ Quotation</Link><Link className="btn primary" to="/app/d/invoice/new">+ New invoice</Link></div></div>
+        {can(role, 'writeDoc') && <div className="row"><Link className="btn" to="/app/d/quotation/new">+ Quotation</Link><Link className="btn primary" to="/app/d/invoice/new">+ New invoice</Link></div>}</div>
       {done < steps.length && (
         <div className="card mb">
           <div className="row between"><h3 style={{ margin: 0 }}>Get started</h3><span className="badge plain">{done} of {steps.length} done</span></div>

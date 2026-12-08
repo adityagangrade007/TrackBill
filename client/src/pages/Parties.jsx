@@ -6,12 +6,14 @@ import { usePage, usePaged, useDebounced } from '../useApi'
 import ImportModal from '../components/ImportModal'
 import PartyForm from '../components/PartyForm'
 import Icon from '../components/Icon'
-import { inr } from '../util'
+import { useAuth } from '../auth'
+import { can, inr } from '../util'
 
 const PAGE = 25
 
 export default function Parties({ type }) {
   const [q, setQ] = useState(''), [edit, setEdit] = useState(() => (new URLSearchParams(window.location.search).get('new') ? {} : null)), [importing, setImporting] = useState(false), [actionErr, setErr] = useState('')
+  const role = useAuth().me?.user.role
   const label = type === 'vendor' ? 'Vendor' : 'Customer'
   const url = `/parties?type=${type}&q=${encodeURIComponent(useDebounced(q))}`
   const [page, setPage] = usePage(url)
@@ -23,7 +25,7 @@ export default function Parties({ type }) {
   }
   return (
     <>
-      <div className="pagehead"><h1>{label}s</h1><div className="row"><button className="btn" onClick={() => setImporting(true)}><Icon name="upload" /> Import</button><button className="btn primary" onClick={() => setEdit({})}>+ Add {label.toLowerCase()}</button></div></div>
+      <div className="pagehead"><h1>{label}s</h1><div className="row">{can(role, 'importCsv') && <button className="btn" onClick={() => setImporting(true)}><Icon name="upload" /> Import</button>}{can(role, 'writeParty') && <button className="btn primary" onClick={() => setEdit({})}>+ Add {label.toLowerCase()}</button>}</div></div>
       {err && <div className="alert err">{err}</div>}
       <div className="toolbar"><input placeholder="Search name, GSTIN or phone…" value={q} onChange={(e) => setQ(e.target.value)} /></div>
       <div className={'card tbl' + (loading ? ' dim' : '')}>
@@ -32,7 +34,7 @@ export default function Parties({ type }) {
             <tbody>{rows.map((p) => (
               <tr key={p.id}><td><b>{p.name}</b><div className="small muted">{p.contact_person}</div></td><td>{p.gstin || '—'}</td>
                 <td>{p.phone || '—'}<div className="small muted">{p.email}</div></td><td>{p.state || '—'}</td><td className="right">{inr(p.balance)}</td>
-                <td className="right nowrap"><Link className="btn sm" to={`/app/parties/${p.id}/statement`}>Statement</Link> <button className="btn sm" onClick={() => setEdit(p)}>Edit</button> <button className="btn sm danger" onClick={() => del(p)}>Delete</button></td></tr>))}</tbody></table>)}
+                <td className="right nowrap"><Link className="btn sm" to={`/app/parties/${p.id}/statement`}>Statement</Link> {can(role, 'writeParty') && <button className="btn sm" onClick={() => setEdit(p)}>Edit</button>} {can(role, 'deleteParty') && <button className="btn sm danger" onClick={() => del(p)}>Delete</button>}</td></tr>))}</tbody></table>)}
         <Pager page={page} size={PAGE} total={total} onPage={setPage} loading={loading} />
       </div>
       {importing && <ImportModal kind={type === 'vendor' ? 'vendors' : 'customers'} onClose={() => setImporting(false)} onDone={() => { setImporting(false); load() }} />}

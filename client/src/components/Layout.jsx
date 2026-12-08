@@ -1,11 +1,12 @@
 import { Suspense, useEffect, useState } from 'react'
-import { Link, NavLink, Outlet, useNavigate, useLocation } from 'react-router-dom'
+import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import { useAuth } from '../auth'
 import Logo from './Logo'
 import ErrorBoundary from './ErrorBoundary'
 import GstSetup from './GstSetup'
 import { prefetchScreens } from '../prefetch'
 import QuickCreate from './QuickCreate'
+import UserMenu from './UserMenu'
 import Icon from './Icon'
 import { DOCS, DOC_ICON } from '../util'
 
@@ -13,7 +14,6 @@ const Item = ({ to, children, end }) => <NavLink to={to} end={end}>{children}</N
 
 export default function Layout() {
   const { me, logout } = useAuth()
-  const nav = useNavigate()
   const [open, setOpen] = useState(false)
   const loc = useLocation()
   useEffect(() => { prefetchScreens() }, [])
@@ -62,8 +62,7 @@ export default function Layout() {
           </div>
           <div className="row">
             {!me.user.superadmin && <QuickCreate role={role} />}
-            <span className="muted small hide-sm">{me.user.name} · <b style={{ textTransform: 'capitalize' }}>{me.user.superadmin ? 'Super admin' : role}</b></span>
-            <button className="btn sm" onClick={() => { logout(); nav('/') }}>Log out</button>
+            <UserMenu name={me.user.name} roleLabel={me.user.superadmin ? 'Super admin' : role} onLogout={logout} />
           </div>
         </header>
         <div className="content">
