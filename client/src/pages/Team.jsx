@@ -15,7 +15,7 @@ export default function Team() {
     e.preventDefault(); setErr('')
     try { await api.post('/users', f); setF(null); load() } catch (x) { setErr(x.message) }
   }
-  const roles = me.user.role === 'owner' ? ['admin', 'accountant', 'staff'] : ['accountant', 'staff']
+  const roles = me.user.role === 'owner' ? ['admin', 'accountant', 'staff', 'sales'] : ['accountant', 'staff', 'sales']
   return (
     <div style={{ maxWidth: 820 }}>
       <div className="row between mb"><p className="muted" style={{ margin: 0 }}>Give your team their own logins. Everyone sees the same business data.</p>
@@ -28,7 +28,7 @@ export default function Team() {
               <tr key={u.id}><td><b>{u.name}</b></td><td>{u.email}</td>
                 <td>{u.role === 'owner' ? <span className="badge converted">owner</span> :
                   <select style={{ width: 140 }} value={u.role} disabled={u.role === 'admin' && me.user.role !== 'owner'} onChange={async (e) => { try { await api.patch(`/users/${u.id}`, { role: e.target.value }); load() } catch (x) { setErr(x.message) } }}>
-                    {['admin', 'accountant', 'staff'].filter((r) => roles.includes(r) || r === u.role).map((r) => <option key={r}>{r}</option>)}</select>}</td>
+                    {['admin', 'accountant', 'staff', 'sales'].filter((r) => roles.includes(r) || r === u.role).map((r) => <option key={r}>{r}</option>)}</select>}</td>
                 <td className="right">{u.role !== 'owner' && !(u.role === 'admin' && me.user.role !== 'owner') && <button className="btn sm danger" onClick={async () => { if (confirm(`Remove ${u.name}?`)) { await api.del(`/users/${u.id}`); load() } }}>Remove</button>}</td></tr>))}</tbody></table>)}
       </div>
       <div className="card mt small muted"><b style={{ color: 'var(--ink)' }}>Roles</b>{Object.entries(ROLE_INFO).map(([r, t]) => <div key={r} style={{ marginTop: 4 }}><b style={{ textTransform: 'capitalize' }}>{r}:</b> {t}</div>)}</div>

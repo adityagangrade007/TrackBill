@@ -111,7 +111,34 @@ const getUser = async (id) => {
   return u;
 };
 
-const ROLES = ['admin', 'accountant', 'staff'];
+const ROLES = ['admin', 'accountant', 'staff', 'sales'];
+// Sales person: customers, items (read-only) and sales documents only. No purchases, payments, expenses, reports or exports.
+const SALES_DOCS = ['invoice', 'quotation', 'proforma', 'challan', 'credit_note'];
+const SALES_PATHS = [
+  /^\/(me|account|account\/password)$/,
+  /^\/parties(\/\d+(\/statement)?)?$/, /^\/items$/, /^\/items\/\d+$/, /^\/documents$/,
+  /^\/documents\/\d+(\/(duplicate|convert|share|status))?$/,
+];
+async function salesAllowed(req) {
+  const { method, path } = req;
+  if (!SALES_PATHS.some((r) => r.test(path))) return false;
+  if (method === 'DELETE') return false;
+  if (path.startsWith('/items') && method !== 'GET') return false;
+  if (path.startsWith('/parties')) {
+    if (method === 'GET') return req.query.type !== 'vendor';
+    const id = path.match(/^\/parties\/(\d+)/)?.[1];
+    if (id) { const p = await db.prepare('SELECT type FROM parties WHERE id=? AND user_id=?').get(id, req.uid); return !p || p.type === 'customer'; }
+    return req.body?.type === 'customer';
+  }
+  if (path === '/documents') return SALES_DOCS.includes(method === 'GET' ? req.query.type : req.body?.type);
+  const id = path.match(/^\/documents\/(\d+)/)?.[1];
+  if (id) {
+    const d = await db.prepare('SELECT type FROM documents WHERE id=? AND user_id=?').get(id, req.uid);
+    if (d && !SALES_DOCS.includes(d.type)) return false;
+    if (method === 'PUT' && !SALES_DOCS.includes(req.body?.type)) return false;
+  }
+  return true;
+}
 // Permission rules per role. Returns true when the request is allowed.
 function allowed(role, method, path) {
   if (role === 'owner' || role === 'admin') return true;
@@ -131,7 +158,10 @@ const auth = async (req, res, next) => {
     req.userId = u.id; req.role = u.owner_id ? u.role : 'owner'; req.uid = u.owner_id || u.id; req.superadmin = !!u.is_superadmin; req.suspended = !!u.disabled;
   } catch { return res.status(401).json({ error: 'Please log in' }); }
   if (req.suspended) return res.status(403).json({ error: 'This account is suspended. Please contact support.' });
-  if (!allowed(req.role, req.method, req.path)) return res.status(403).json({ error: 'Your role does not allow this action' });
+  try {
+    const ok = req.role === 'sales' && !req.superadmin ? await salesAllowed(req) : allowed(req.role, req.method, req.path);
+    if (!ok) return res.status(403).json({ error: 'Your role does not allow this action' });
+  } catch (e) { return next(e); }
   next();
 };
 app.use('/api', auth);
@@ -194,6 +224,21 @@ export async function ensureSuperAdmin() {
   console.log(`Super admin created: ${email}`);
 }
 await ensureSuperAdmin();
+
+// Optional fixed sales login, created at startup from SALES_EMAIL / SALES_PASSWORD under the business owned by SALES_OWNER_EMAIL.
+export async function ensureSalesUser() {
+  const email = String(process.env.SALES_EMAIL || '').trim().toLowerCase();
+  const password = process.env.SALES_PASSWORD || '';
+  const ownerEmail = String(process.env.SALES_OWNER_EMAIL || '').trim().toLowerCase();
+  if (!email || !password || !ownerEmail) return;
+  if (password.length < 6) { console.warn('SALES_PASSWORD must be at least 6 characters; sales user not created.'); return; }
+  const owner = await db.prepare('SELECT id FROM users WHERE email=? AND owner_id IS NULL AND is_superadmin=0').get(ownerEmail);
+  if (!owner) { console.warn(`SALES_OWNER_EMAIL ${ownerEmail} is not a business owner yet; sales user not created.`); return; }
+  if (await db.prepare('SELECT id FROM users WHERE email=?').get(email)) return;
+  await db.prepare('INSERT INTO users(name,email,password_hash,owner_id,role) VALUES(?,?,?,?,?)').run('Sales Person', email, bcrypt.hashSync(password, 10), owner.id, 'sales');
+  console.log(`Sales user created: ${email}`);
+}
+await ensureSalesUser();
 
 const needSuper = (req) => { if (!req.superadmin) throw bad('Super admin access required', 403); };
 app.get('/api/admin/stats', wrap(async (req) => {

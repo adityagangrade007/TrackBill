@@ -11,11 +11,11 @@ function groups(role) {
   const out = []
   if (canCreate) {
     out.push({ title: 'Sales', items: ['invoice', 'quotation', 'proforma', 'challan', 'credit_note'].map(doc) })
-    out.push({ title: 'Purchases', items: ['purchase_order', 'purchase_bill', 'debit_note'].map(doc) })
+    if (role !== 'sales') out.push({ title: 'Purchases', items: ['purchase_order', 'purchase_bill', 'debit_note'].map(doc) })
   }
   const more = []
-  if (canCreate) more.push({ to: '/app/customers?new=1', label: 'Customer', icon: 'users' }, { to: '/app/vendors?new=1', label: 'Vendor', icon: 'warehouse' }, { to: '/app/items?new=1', label: 'Item', icon: 'package' })
-  if (role !== 'staff') more.push({ to: '/app/expenses?new=1', label: 'Expense', icon: 'receipt' })
+  if (canCreate) more.push({ to: '/app/customers?new=1', label: 'Customer', icon: 'users' }, ...(role === 'sales' ? [] : [{ to: '/app/vendors?new=1', label: 'Vendor', icon: 'warehouse' }, { to: '/app/items?new=1', label: 'Item', icon: 'package' }]))
+  if (role !== 'staff' && role !== 'sales') more.push({ to: '/app/expenses?new=1', label: 'Expense', icon: 'receipt' })
   if (more.length) out.push({ title: 'More', items: more })
   return out
 }

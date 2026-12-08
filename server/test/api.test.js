@@ -184,6 +184,23 @@ test('tenant isolation: one business cannot see or change another\'s data', asyn
   assert.equal((await call('GET', '/items', { token: a.token })).body[0].name, 'Widget');
 });
 
+test('roles: sales person only reaches customers, items and sales documents', async () => {
+  const o = await setup();
+  const email = `sales${++n}@t.in`;
+  assert.equal((await call('POST', '/users', { token: o.token, body: { name: 's', email, password: 'secret1', role: 'sales' } })).status, 200);
+  const sales = (await call('POST', '/auth/login', { body: { email, password: 'secret1' } })).body.token;
+  const d = (await inv(o)).body;
+  assert.equal((await call('GET', '/parties?type=customer', { token: sales })).status, 200);
+  assert.equal((await call('GET', '/parties?type=vendor', { token: sales })).status, 403);
+  assert.equal((await call('GET', '/documents?type=invoice', { token: sales })).status, 200);
+  assert.equal((await call('GET', '/documents?type=purchase_bill', { token: sales })).status, 403);
+  assert.equal((await call('GET', `/documents/${d.id}`, { token: sales })).status, 200);
+  assert.equal((await call('DELETE', `/documents/${d.id}`, { token: sales })).status, 403);
+  for (const p of ['/reports/dashboard', '/payments', '/expenses', '/reports/gst', '/users']) assert.equal((await call('GET', p, { token: sales })).status, 403, p);
+  assert.equal((await call('POST', `/documents/${d.id}/payments`, { token: sales, body: { amount: 1 } })).status, 403);
+  assert.equal((await call('GET', '/me', { token: sales })).body.user.role, 'sales');
+});
+
 test('roles: staff, accountant and admin permissions are enforced on the server', async () => {
   const o = await setup();
   const mk = async (role) => { const email = `${role}${++n}@t.in`; assert.equal((await call('POST', '/users', { token: o.token, body: { name: role, email, password: 'secret1', role } })).status, 200); return (await call('POST', '/auth/login', { body: { email, password: 'secret1' } })).body.token; };

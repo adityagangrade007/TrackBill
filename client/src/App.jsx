@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useState, useCallback } from 'react'
-import { Navigate, Route, Routes } from 'react-router-dom'
+import { Navigate, Route, Routes, useParams } from 'react-router-dom'
 import { api, getToken, setToken } from './api'
 import { AuthCtx } from './auth'
 import ErrorBoundary from './components/ErrorBoundary'
@@ -23,6 +23,12 @@ const Admin = lazy(() => import('./pages/Admin'))
 const Settings = lazy(() => import('./pages/Settings'))
 
 const Loading = () => <div className="empty">Loading…</div>
+
+const SALES_TYPES = ['invoice', 'quotation', 'proforma', 'challan', 'credit_note']
+function SalesDocGate({ children }) {
+  const { type } = useParams()
+  return SALES_TYPES.includes(type) ? children : <Navigate to="/app/customers" replace />
+}
 
 export default function App() {
   const [me, setMe] = useState(null)
@@ -48,6 +54,10 @@ export default function App() {
   if (loading) return <div className="empty">Loading…</div>
   // the platform super admin only uses the admin page and their own account settings
   const biz = (el) => (me?.user.superadmin ? <Navigate to="/app/admin" replace /> : el)
+  // a sales person only sees customers, items and sales documents; everything else bounces to Customers
+  const isSales = me?.user.role === 'sales'
+  const nonSales = (el) => (isSales ? <Navigate to="/app/customers" replace /> : biz(el))
+  const salesDoc = (el) => (isSales ? <SalesDocGate>{el}</SalesDocGate> : biz(el))
   const guard = (el) => (getToken() ? el : <Navigate to="/login" replace />)
 
   return (
@@ -62,19 +72,19 @@ export default function App() {
         <Route path="/login" element={getToken() ? <Navigate to="/app" replace /> : <Login />} />
         <Route path="/signup" element={getToken() ? <Navigate to="/app" replace /> : <Signup />} />
         <Route path="/app" element={guard(<Layout />)}>
-          <Route index element={me?.user.superadmin ? <Navigate to="admin" replace /> : <Dashboard />} />
+          <Route index element={me?.user.superadmin ? <Navigate to="admin" replace /> : isSales ? <Navigate to="customers" replace /> : <Dashboard />} />
           <Route path="admin" element={me?.user.superadmin ? <Admin /> : <Navigate to="/app" replace />} />
           <Route path="customers" element={biz(<Parties type="customer" />)} />
-          <Route path="vendors" element={biz(<Parties type="vendor" />)} />
+          <Route path="vendors" element={nonSales(<Parties type="vendor" />)} />
           <Route path="parties/:id/statement" element={biz(<Statement />)} />
           <Route path="items" element={biz(<Items />)} />
-          <Route path="d/:type" element={biz(<DocList />)} />
-          <Route path="d/:type/new" element={biz(<DocForm />)} />
-          <Route path="d/:type/:id" element={biz(<DocView />)} />
-          <Route path="d/:type/:id/edit" element={biz(<DocForm />)} />
-          <Route path="expenses" element={biz(<Expenses />)} />
-          <Route path="payments" element={biz(<Payments />)} />
-          <Route path="reports" element={biz(<Reports />)} />
+          <Route path="d/:type" element={salesDoc(<DocList />)} />
+          <Route path="d/:type/new" element={salesDoc(<DocForm />)} />
+          <Route path="d/:type/:id" element={salesDoc(<DocView />)} />
+          <Route path="d/:type/:id/edit" element={salesDoc(<DocForm />)} />
+          <Route path="expenses" element={nonSales(<Expenses />)} />
+          <Route path="payments" element={nonSales(<Payments />)} />
+          <Route path="reports" element={nonSales(<Reports />)} />
           <Route path="settings" element={<Settings />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />

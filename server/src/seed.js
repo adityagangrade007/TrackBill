@@ -1,4 +1,4 @@
-// Creates a demo account: demo@trackbill.in / demo123 (API must be running: npm run server)
+// Creates a demo account: demo@trackbill.in / demo123, plus a sales login: sales@trackbill.in / sales123 (API must be running: npm run server)
 const BASE = process.env.API || 'http://localhost:4000/api';
 const call = async (m, p, b, t) => {
   const r = await fetch(BASE + p, { method: m, headers: { 'content-type': 'application/json', ...(t ? { authorization: 'Bearer ' + t } : {}) }, body: b ? JSON.stringify(b) : undefined });
@@ -6,6 +6,7 @@ const call = async (m, p, b, t) => {
 };
 const reg = await call('POST', '/auth/register', { name: 'Demo Owner', email: 'demo@trackbill.in', password: 'demo123', company: 'Demo Traders' }).catch(() => call('POST', '/auth/login', { email: 'demo@trackbill.in', password: 'demo123' }));
 const t = reg.token;
+await call('POST', '/users', { name: 'Demo Sales', email: 'sales@trackbill.in', password: 'sales123', role: 'sales' }, t).catch(() => {});
 await call('PUT', '/company', { name: 'Demo Traders', gstin: '29ABCDE1234F1Z5', address: '12 MG Road', city: 'Bengaluru', state: 'Karnataka', pincode: '560001', phone: '9876543210', email: 'hello@demotraders.in', bank_details: 'HDFC Bank\nA/C 50100012345678\nIFSC HDFC0001234', terms: 'Payment due within 15 days.' }, t);
 const cust = [];
 for (const c of [{ name: 'Ajay Sales', state: 'Kerala', gstin: '32AAAAA0000A1Z5' }, { name: 'Metro Stores', state: 'Karnataka', gstin: '29BBBBB1111B1Z6' }, { name: 'Walk-in Cash', state: 'Karnataka' }]) cust.push(await call('POST', '/parties', { ...c, type: 'customer' }, t));

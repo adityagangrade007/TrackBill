@@ -74,6 +74,7 @@ export const ROLE_INFO = {
   owner: 'Full access, including team management',
   admin: 'Full access except managing other admins',
   accountant: 'Read-only, plus recording payments and expenses; can view reports',
+  sales: 'Sales person: customers, items (view only) and sales documents (quotations, proformas, challans, invoices, credit notes) only',
   staff: 'Creates and edits documents, customers and items; cannot delete or view reports',
 }
 

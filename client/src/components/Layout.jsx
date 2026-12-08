@@ -23,13 +23,13 @@ export default function Layout() {
   return (
     <div className="shell" onClick={() => open && setOpen(false)}>
       <aside className={'side' + (open ? ' open' : '')}>
-        <Link to="/app" className="logo" title="Go to dashboard"><Logo /> TrackBill</Link>
+        <Link to={role === 'sales' ? '/app/customers' : '/app'} className="logo" title="Go to dashboard"><Logo /> TrackBill</Link>
         {me.user.superadmin ? (
           <>
             <h6>Platform</h6>
             <Item to="/app/admin"><Icon name="shield" /> Platform admin</Item>
           </>
-        ) : (
+        ) : role === 'sales' ? null : (
           <Item to="/app" end><Icon name="dashboard" /> Dashboard</Item>
         )}
         {!me.user.superadmin && (
@@ -37,14 +37,18 @@ export default function Layout() {
         <h6>Sales</h6>
         <Item to="/app/customers"><Icon name="users" /> Customers</Item>
         {docLinks('sales')}
+        {role !== 'sales' && (
+          <>
         <h6>Purchases</h6>
         <Item to="/app/vendors"><Icon name="warehouse" /> Vendors</Item>
         {docLinks('purchase')}
-        <h6>Stock &amp; money</h6>
-        <Item to="/app/items"><Icon name="package" /> Items &amp; inventory</Item>
-        {role !== 'staff' && <Item to="/app/expenses"><Icon name="receipt" /> Expenses</Item>}
-        <Item to="/app/payments"><Icon name="wallet" /> Payments</Item>
-        {role !== 'staff' && <Item to="/app/reports"><Icon name="chart" /> Reports</Item>}
+          </>
+        )}
+        <h6>{role === 'sales' ? 'Catalogue' : 'Stock & money'}</h6>
+        <Item to="/app/items"><Icon name="package" /> {role === 'sales' ? 'Items' : 'Items & inventory'}</Item>
+        {role !== 'staff' && role !== 'sales' && <Item to="/app/expenses"><Icon name="receipt" /> Expenses</Item>}
+        {role !== 'sales' && <Item to="/app/payments"><Icon name="wallet" /> Payments</Item>}
+        {role !== 'staff' && role !== 'sales' && <Item to="/app/reports"><Icon name="chart" /> Reports</Item>}
           </>
         )}
         <h6>Account</h6>
