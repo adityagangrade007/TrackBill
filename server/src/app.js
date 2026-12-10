@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { db, dbKind, tx } from './db.js';
-import { IMPORT_MAX, checkItem, checkParty } from './importer.js';
+import { DOC_IMPORT_MAX_DOCS, IMPORT_MAX, checkItem, checkParty, groupDocuments } from './importer.js';
 import { DOC_TYPES, computeTotals, fiscalYear, r2 } from './gst.js';
 
 if (process.env.NODE_ENV === 'production' && !process.env.JWT_SECRET) throw new Error('JWT_SECRET must be set in production');
@@ -408,6 +408,47 @@ app.post('/api/import/:kind', wrap(async (req) => {
   return { created: good.length, skipped, errors: errors.slice(0, 100), errorCount: errors.length };
 }));
 
+// Import invoices, quotations, purchase orders ... from CSV (one row per line item, grouped by document number).
+// Historic paperwork: stock levels are NOT touched (item stock is assumed to be already current). Unknown parties are created.
+app.post('/api/import/documents/:type', wrap(async (req) => {
+  const type = req.params.type, cfg = DOC_TYPES[type];
+  if (!cfg) throw bad('Unknown document type', 404);
+  const rows = req.body.rows;
+  if (!Array.isArray(rows) || !rows.length) throw bad('There are no rows to import');
+  if (rows.length > IMPORT_MAX) throw bad(`Import at most ${IMPORT_MAX} rows at a time`);
+  const { docs, errors } = groupDocuments(rows);
+  if (docs.length > DOC_IMPORT_MAX_DOCS) throw bad(`Import at most ${DOC_IMPORT_MAX_DOCS} documents at a time`);
+  const partyType = ['purchase_order', 'purchase_bill', 'debit_note'].includes(type) ? 'vendor' : 'customer';
+  const have = new Set((await db.prepare('SELECT number FROM documents WHERE user_id=? AND type=?').all(req.uid, type)).map((r) => lc(r.number)));
+  const parties = new Map((await db.prepare('SELECT id,name FROM parties WHERE user_id=? AND type=?').all(req.uid, partyType)).map((p) => [lc(p.name), p.id]));
+  const items = new Map((await db.prepare('SELECT id,name,gst_rate FROM items WHERE user_id=?').all(req.uid)).map((i) => [lc(i.name), i]));
+  let created = 0, skipped = 0, partiesCreated = 0;
+  for (const d of docs) {
+    if (have.has(lc(d.number))) { skipped++; continue; }
+    try {
+      let partyId = parties.get(lc(d.party));
+      if (!partyId) {
+        partyId = Number((await db.prepare('INSERT INTO parties(user_id,type,name,gstin,state) VALUES(?,?,?,?,?)').run(req.uid, partyType, d.party, d.party_gstin, d.state)).lastInsertRowid);
+        parties.set(lc(d.party), partyId); partiesCreated++;
+      }
+      const id = await saveDoc(req.uid, {
+        type, number: d.number, date: d.date || undefined, due_date: d.due_date || null, party_id: partyId, place_of_supply: d.state || undefined, notes: d.notes,
+        items: d.items.map((l) => { const it = items.get(lc(l.name)); return { ...l, item_id: it?.id || null, gst_rate: l.gst_rate ?? it?.gst_rate ?? 18 }; }),
+      }, undefined, { stock: false });
+      have.add(lc(d.number)); created++;
+      if (cfg.payable && d.paid > 0) {
+        const doc = await loadDoc(req.uid, id), amount = Math.min(r2(d.paid), r2(doc.total));
+        if (amount > 0) {
+          await db.prepare('INSERT INTO payments(user_id,document_id,date,amount,mode,reference,notes) VALUES(?,?,?,?,?,?,?)').run(req.uid, id, doc.date, amount, 'Imported', '', 'Imported with the document');
+          await db.prepare('UPDATE documents SET paid=?, status=? WHERE id=?').run(amount, statusFor(type, doc.total, amount), id);
+        }
+      }
+    } catch (e) { errors.push({ row: d.row, message: `${d.number}: ${e.message}` }); }
+  }
+  errors.sort((a, b) => a.row - b.row);
+  return { created, skipped, partiesCreated, errors: errors.slice(0, 100), errorCount: errors.length };
+}));
+
 // ---------- items ----------
 const itemFields = ['name', 'description', 'hsn', 'unit'];
 const unitOr = (b) => (String(b.unit || '').trim() || 'NOS');
@@ -483,7 +524,7 @@ async function loadDoc(uid, id) {
   return d;
 }
 
-async function saveDoc(uid, b, existingId) {
+async function saveDoc(uid, b, existingId, { stock = true } = {}) {
   const cfg = DOC_TYPES[b.type];
   if (!cfg) throw bad('Invalid document type');
   if (!Array.isArray(b.items) || !b.items.length) throw bad('Add at least one line item');
@@ -519,7 +560,7 @@ async function saveDoc(uid, b, existingId) {
     }
     const ins = db.prepare('INSERT INTO document_items(document_id,item_id,name,hsn,unit,qty,rate,discount_pct,gst_rate,taxable,tax,total) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)');
     for (const l of t.lines) await ins.run(id, l.item_id || null, l.name, l.hsn || '', l.unit || 'NOS', l.qty, l.rate, l.discount_pct, l.gst_rate, l.taxable, l.tax, l.total);
-    await applyStock(t.lines, cfg.stock);
+    if (stock) await applyStock(t.lines, cfg.stock);
     return id;
   });
 }

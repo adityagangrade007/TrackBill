@@ -27,7 +27,11 @@ export function parseCsv(input) {
 
 const PARTY_FIELDS = ['name', 'contact_person', 'gstin', 'phone', 'email', 'address', 'city', 'state']
 const ITEM_FIELDS = ['name', 'description', 'hsn', 'unit', 'sale_price', 'purchase_price', 'gst_rate', 'stock', 'min_stock', 'type']
-export const FIELDS = { customers: PARTY_FIELDS, vendors: PARTY_FIELDS, items: ITEM_FIELDS }
+// documents: one row per line item; rows with the same number form one document
+const DOC_FIELDS = ['number', 'date', 'due_date', 'party', 'party_gstin', 'state', 'notes', 'amount_paid', 'item', 'hsn', 'unit', 'qty', 'rate', 'discount_pct', 'gst_rate']
+export const FIELDS = { customers: PARTY_FIELDS, vendors: PARTY_FIELDS, items: ITEM_FIELDS, documents: DOC_FIELDS }
+// the columns a documents file cannot work without
+export const REQUIRED = { customers: ['name'], vendors: ['name'], items: ['name'], documents: ['number', 'party', 'item', 'qty', 'rate'] }
 
 // Header spellings people commonly use, after lower-casing and replacing spaces/symbols with "_"
 const ALIASES = {
@@ -47,6 +51,17 @@ const ALIASES = {
   gst_rate: ['gst_rate', 'gst_percent', 'gst', 'tax', 'tax_rate', 'tax_percent', 'gst_%', 'tax_%', 'igst'],
   stock: ['stock', 'qty', 'quantity', 'opening_stock', 'current_stock', 'stock_qty', 'available_stock'],
   min_stock: ['min_stock', 'minimum_stock', 'min_qty', 'reorder_level', 'low_stock_alert', 'low_stock', 'min'],
+  number: ['number', 'no', 'doc_no', 'document_no', 'document_number', 'invoice_no', 'invoice_number', 'invoice', 'bill_no', 'bill_number', 'quotation_no', 'quote_no', 'po_no', 'po_number', 'order_no', 'challan_no', 'voucher_no', 'ref_no'],
+  date: ['date', 'doc_date', 'document_date', 'invoice_date', 'bill_date', 'order_date', 'quotation_date'],
+  due_date: ['due_date', 'due_on', 'payment_due', 'valid_till', 'valid_until', 'expiry_date'],
+  party: ['party', 'party_name', 'customer', 'customer_name', 'vendor', 'vendor_name', 'supplier', 'supplier_name', 'bill_to', 'client', 'client_name'],
+  party_gstin: ['party_gstin', 'customer_gstin', 'vendor_gstin', 'supplier_gstin', 'gstin', 'gst_no', 'gst_number', 'gstin_no'],
+  notes: ['notes', 'remarks', 'narration', 'comments'],
+  amount_paid: ['amount_paid', 'paid', 'paid_amount', 'received', 'amount_received'],
+  item: ['item', 'item_name', 'product', 'product_name', 'particulars', 'description', 'description_of_goods', 'service'],
+  qty: ['qty', 'quantity', 'units_sold', 'nos'],
+  rate: ['rate', 'price', 'unit_price', 'selling_price', 'sale_price', 'item_rate', 'rate_per_unit'],
+  discount_pct: ['discount_pct', 'discount', 'discount_%', 'disc', 'disc_%', 'discount_percent'],
   type: ['type', 'item_type', 'kind', 'goods_or_service'],
 }
 
@@ -69,7 +84,14 @@ const SAMPLE = {
   vendors: [['Prime Distributors', 'Anita Rao', '27ABCDE1234F1Z5', '9123456780', 'anita@example.com', '5 Station Road', 'Pune', 'Maharashtra']],
   items: [['Wireless Mouse', 'Optical, 2.4 GHz', '8471', 'NOS', '650', '420', '18', '25', '5', 'Goods'], ['Installation service', '', '9987', 'NOS', '1500', '0', '18', '', '', 'Service']],
 }
+const DOC_SAMPLE = [
+  ['INV-1001', '15/04/2026', '30/04/2026', 'Sharma Traders', '29ABCDE1234F1Z5', 'Karnataka', 'Thank you', '5000', 'Wireless Mouse', '8471', 'NOS', '10', '650', '0', '18'],
+  ['INV-1001', '', '', '', '', '', '', '', 'Installation service', '9987', 'NOS', '1', '1500', '0', '18'],
+  ['INV-1002', '16/04/2026', '', 'Metro Stores', '', 'Karnataka', '', '', 'Wireless Mouse', '8471', 'NOS', '4', '650', '5', '18'],
+]
+SAMPLE.documents = DOC_SAMPLE
 const HEADERS = {
+  documents: ['Number', 'Date', 'Due date', 'Party', 'Party GSTIN', 'State', 'Notes', 'Amount paid', 'Item', 'HSN', 'Unit', 'Qty', 'Rate', 'Discount %', 'GST rate'],
   customers: ['Name', 'Contact person', 'GSTIN', 'Phone', 'Email', 'Address', 'City', 'State'],
   vendors: ['Name', 'Contact person', 'GSTIN', 'Phone', 'Email', 'Address', 'City', 'State'],
   items: ['Name', 'Description', 'HSN', 'Unit', 'Sale price', 'Purchase price', 'GST rate', 'Stock', 'Min stock', 'Type'],

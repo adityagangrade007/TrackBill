@@ -420,6 +420,33 @@ test('import customers: creates valid rows, skips duplicates, reports bad rows w
   assert.equal(again.created, 0); assert.equal(again.skipped, 4);
 });
 
+test('import documents: groups rows by number, creates parties, leaves stock alone, records paid amount, skips repeats', async () => {
+  const c = await setup();
+  const stock0 = (await call('GET', '/items', { token: c.token })).body.map((i) => [i.name, i.stock]);
+  const rows = [
+    { number: 'OLD-1', date: '15/04/2026', party: 'Brand New Buyer', state: 'Kerala', item: 'Widget', qty: '2', rate: '100', gst_rate: '18', amount_paid: '100' },
+    { number: 'OLD-1', item: 'Service', qty: '1', rate: '50', gst_rate: '0' },
+    { number: 'OLD-2', date: 'not a date', party: 'X', item: 'W', qty: '1', rate: '1' },
+    { number: 'OLD-3', date: '2026-04-16', party: 'Y', item: 'W', qty: '0', rate: '1' },
+    { number: '', party: 'Z', item: 'W', qty: '1', rate: '1' },
+  ];
+  const r = (await call('POST', '/import/documents/invoice', { token: c.token, body: { rows } })).body;
+  assert.equal(r.created, 1); assert.equal(r.partiesCreated, 1); assert.equal(r.errorCount, 3);
+  const list = (await call('GET', '/documents?type=invoice', { token: c.token })).body;
+  const d = list.find((x) => x.number === 'OLD-1');
+  assert.equal(d.date, '2026-04-15'); assert.equal(d.party_name, 'Brand New Buyer');
+  assert.equal(d.paid, 100); assert.equal(d.status, 'partial');
+  assert.equal((await call('GET', `/documents/${d.id}`, { token: c.token })).body.items.length, 2);
+  assert.deepEqual((await call('GET', '/items', { token: c.token })).body.map((i) => [i.name, i.stock]), stock0, 'stock untouched');
+  const again = (await call('POST', '/import/documents/invoice', { token: c.token, body: { rows: rows.slice(0, 2) } })).body;
+  assert.equal(again.created, 0); assert.equal(again.skipped, 1);
+  assert.equal((await call('POST', '/import/documents/nonsense', { token: c.token, body: { rows } })).status, 404);
+  // quotations are not payable, so the paid column is ignored; vendors are used for purchase documents
+  const q = (await call('POST', '/import/documents/purchase_order', { token: c.token, body: { rows: [{ number: 'PO-9', party: 'Supplier Q', item: 'W', qty: '3', rate: '10', amount_paid: '5' }] } })).body;
+  assert.equal(q.created, 1);
+  assert.equal((await call('GET', '/parties?type=vendor', { token: c.token })).body.some((p) => p.name === 'Supplier Q'), true);
+});
+
 test('import vendors: same name may exist as a customer; vendors are kept separate', async () => {
   const c = await setup();
   const r = (await call('POST', '/import/vendors', { token: c.token, body: { rows: [{ name: 'Cust' }, { name: 'Supplier One' }] } })).body;
