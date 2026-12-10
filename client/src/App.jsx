@@ -20,6 +20,8 @@ const Payments = lazy(() => import('./pages/Payments'))
 const Reports = lazy(() => import('./pages/Reports'))
 const PublicDoc = lazy(() => import('./pages/PublicDoc'))
 const Admin = lazy(() => import('./pages/Admin'))
+const PartyDetail = lazy(() => import('./pages/PartyDetail'))
+const Activity = lazy(() => import('./pages/Activity'))
 const Settings = lazy(() => import('./pages/Settings'))
 
 const Loading = () => <div className="empty">Loading…</div>
@@ -76,6 +78,7 @@ export default function App() {
           <Route path="admin" element={me?.user.superadmin ? <Admin /> : <Navigate to="/app" replace />} />
           <Route path="customers" element={biz(<Parties type="customer" />)} />
           <Route path="vendors" element={nonSales(<Parties type="vendor" />)} />
+          <Route path="parties/:id" element={biz(<PartyDetail />)} />
           <Route path="parties/:id/statement" element={biz(<Statement />)} />
           <Route path="items" element={biz(<Items />)} />
           <Route path="d/:type" element={salesDoc(<DocList />)} />
@@ -85,6 +88,7 @@ export default function App() {
           <Route path="expenses" element={nonSales(<Expenses />)} />
           <Route path="payments" element={nonSales(<Payments />)} />
           <Route path="reports" element={nonSales(<Reports />)} />
+          <Route path="activity" element={me && !me.user.superadmin && ['owner', 'admin'].includes(me.user.role) ? <Activity /> : <Navigate to="/app" replace />} />
           <Route path="settings" element={<Settings />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />

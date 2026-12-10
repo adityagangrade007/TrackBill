@@ -6,7 +6,30 @@ import Icon from '../components/Icon'
 import Paper from '../components/Paper'
 import ShareModal from '../components/ShareModal'
 import { useAuth } from '../auth'
+import { usePaged, useDebounced } from '../useApi'
 import { DOCS, PAY_MODES, can, fmtDate, inr, today } from '../util'
+
+// Left-hand list of the same kind of document, so you can jump between them without going back to the list.
+function DocRail({ type, cfg, current, stamp }) {
+  const [q, setQ] = useState('')
+  const dq = useDebounced(q)
+  const { data: rows, total } = usePaged(`/documents?type=${type}&q=${encodeURIComponent(dq)}&v=${stamp}`, 0, 40)
+  return (
+    <aside className="docrail noprint">
+      <div className="docrail-head"><b>{cfg.plural}</b><Link to={`/app/d/${type}`} className="small">View all</Link></div>
+      <input placeholder="Search…" value={q} onChange={(e) => setQ(e.target.value)} aria-label={`Search ${cfg.plural}`} />
+      <div className="docrail-list">
+        {!rows ? <div className="muted small" style={{ padding: 12 }}>Loading…</div> : rows.length === 0 ? <div className="muted small" style={{ padding: 12 }}>Nothing found</div> : rows.map((r) => (
+          <Link key={r.id} to={`/app/d/${type}/${r.id}`} className={'docrail-item' + (String(r.id) === String(current) ? ' on' : '')} ref={(el) => { if (el && String(r.id) === String(current)) el.scrollIntoView({ block: 'nearest' }) }}>
+            <div className="row between"><b>{r.number}</b><span>{inr(r.total)}</span></div>
+            <div className="row between small muted"><span className="ell">{r.party_name || '—'}</span><span className={'badge ' + r.status}>{r.status}</span></div>
+            <div className="small muted">{fmtDate(r.date)}</div>
+          </Link>))}
+        {rows && total > rows.length && <div className="muted small" style={{ padding: 10 }}>Showing latest {rows.length}. Search or <Link to={`/app/d/${type}`}>view all</Link>.</div>}
+      </div>
+    </aside>
+  )
+}
 
 export default function DocView() {
   const { type, id } = useParams()
@@ -28,7 +51,9 @@ export default function DocView() {
   }
   const einv = d.type === 'invoice'
   return (
-    <>
+    <div className="docsplit">
+      <DocRail type={type} cfg={cfg} current={id} stamp={`${d.paid}-${d.status}-${d.total}`} />
+      <div className="docmain">
       <div className="pagehead noprint">
         <div><Link to={`/app/d/${type}`} className="small"><Icon name="left" size={14} /> {cfg.plural}</Link><h1>{d.number}</h1></div>
         <div className="row wrap">
@@ -73,6 +98,7 @@ export default function DocView() {
             <div className="row" style={{ gridColumn: '1/-1', justifyContent: 'flex-end' }}><button type="button" className="btn" onClick={() => setPay(null)}>Cancel</button><button className="btn primary">Save payment</button></div>
           </form>
         </Modal>)}
-    </>
+      </div>
+    </div>
   )
 }

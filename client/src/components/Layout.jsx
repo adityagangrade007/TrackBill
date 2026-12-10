@@ -52,6 +52,7 @@ export default function Layout() {
           </>
         )}
         <h6>Account</h6>
+        {(role === 'owner' || role === 'admin') && !me.user.superadmin && <Item to="/app/activity"><Icon name="history" /> Activity log</Item>}
         <Item to="/app/settings"><Icon name="settings" /> Settings</Item>
       </aside>
       <div className="main">

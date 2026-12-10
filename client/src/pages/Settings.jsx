@@ -42,6 +42,7 @@ function Company() {
         <div><label className="f">Pincode</label><input value={f.pincode} onChange={set('pincode')} /></div>
         <div><label className="f">Phone</label><input value={f.phone} onChange={set('phone')} /></div>
         <div><label className="f">Email</label><input type="email" value={f.email} onChange={set('email')} /></div>
+        <div style={{ gridColumn: '1/-1' }}><label className="f">UPI ID (adds a "scan to pay" QR on invoices)</label><input placeholder="yourname@okhdfcbank" value={f.upi_id || ''} onChange={set('upi_id')} /></div>
         <div style={{ gridColumn: '1/-1' }}><label className="f">Bank details (shown on invoices)</label><textarea rows="3" placeholder={'Bank name, A/C no, IFSC, UPI ID'} value={f.bank_details} onChange={set('bank_details')} /></div>
         <div style={{ gridColumn: '1/-1' }}><label className="f">Default terms &amp; conditions</label><textarea rows="3" value={f.terms} onChange={set('terms')} /></div>
       </div>

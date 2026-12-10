@@ -81,6 +81,63 @@ test('numbering is sequential, honours prefix and next number, and never duplica
   assert.equal((await call('PUT', '/company', { token: c.token, body: { ...me.company, doc_settings: { invoice: { prefix: 'bad prefix!' } } } })).status, 400);
 });
 
+test('company: UPI ID is validated, saved, and exposed on the public share link', async () => {
+  const c = await setup();
+  const me = (await call('GET', '/me', { token: c.token })).body;
+  assert.equal((await call('PUT', '/company', { token: c.token, body: { ...me.company, upi_id: 'not a upi id' } })).status, 400);
+  const ok = await call('PUT', '/company', { token: c.token, body: { ...me.company, upi_id: ' shop@okhdfcbank ' } });
+  assert.equal(ok.status, 200); assert.equal(ok.body.upi_id, 'shop@okhdfcbank');
+  const d = (await inv(c)).body;
+  const share = (await call('POST', `/documents/${d.id}/share`, { token: c.token })).body;
+  const tok = share.token || String(share.url || '').split('/').pop();
+  const pub = await call('GET', `/public/${tok}`);
+  assert.equal(pub.body.company.upi_id, 'shop@okhdfcbank');
+});
+
+test('activity log: records who did what, owner/admin can read it, others cannot', async () => {
+  const c = await setup();
+  const d = (await inv(c)).body;
+  const me = (await call('GET', '/me', { token: c.token })).body;
+  const edited = { ...d, items: d.items.map((l) => ({ ...l, qty: l.qty + 1 })) };
+  assert.equal((await call('PUT', `/documents/${d.id}`, { token: c.token, body: edited })).status, 200);
+  await call('POST', `/documents/${d.id}/payments`, { token: c.token, body: { amount: 10, mode: 'UPI' } });
+  assert.equal((await call('DELETE', `/documents/${d.id}`, { token: c.token })).status, 200);
+  await new Promise((r) => setTimeout(r, 100)); // the log is written just after the response is sent
+  const log = await call('GET', '/activity?entity=invoice', { token: c.token });
+  assert.equal(log.status, 200);
+  const acts = log.body.map((r) => r.action);
+  assert.deepEqual(acts, ['delete', 'payment', 'update', 'create']);
+  assert.ok(log.body.every((r) => r.label === d.number && r.actor_name));
+  assert.match(log.body[2].detail, /total .* → /);
+  assert.ok(me.user.name);
+  // a staff member's actions are attributed to them, and they cannot read the log
+  const staff = await call('POST', '/users', { token: c.token, body: { name: 'Sam Staff', email: `s${Date.now()}@t.in`, password: 'secret123', role: 'staff' } });
+  assert.equal(staff.status, 200);
+  const st = (await call('POST', '/auth/login', { body: { email: staff.body.email, password: 'secret123' } })).body.token;
+  assert.equal((await call('GET', '/activity', { token: st })).status, 403);
+  await call('POST', '/parties', { token: st, body: { type: 'customer', name: 'Acme Co' } });
+  await new Promise((r) => setTimeout(r, 100));
+  const top = (await call('GET', '/activity?entity=customer', { token: c.token })).body[0];
+  assert.equal(top.actor_name, 'Sam Staff'); assert.equal(top.actor_role, 'staff'); assert.equal(top.label, 'Acme Co');
+});
+
+test('customer detail page: totals, documents, payments; sales person cannot open vendors', async () => {
+  const c = await setup();
+  const d = (await inv(c, 2)).body; // 2 x 100 + 18% = 236
+  await call('POST', `/documents/${d.id}/payments`, { token: c.token, body: { amount: 100, mode: 'Cash' } });
+  const r = await call('GET', `/parties/${c.cust.id}/overview`, { token: c.token });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.stats.billed, 236); assert.equal(r.body.stats.paid, 100); assert.equal(r.body.stats.balance, 136);
+  assert.equal(r.body.documents.length, 1); assert.equal(r.body.payments.length, 1);
+  assert.equal((await call('GET', '/parties/999999/overview', { token: c.token })).status, 404);
+  const ven = (await call('POST', '/parties', { token: c.token, body: { type: 'vendor', name: 'Vend Co' } })).body;
+  const sp = await call('POST', '/users', { token: c.token, body: { name: 'Sally', email: `sal${Date.now()}@t.in`, password: 'secret123', role: 'sales' } });
+  const st = (await call('POST', '/auth/login', { body: { email: sp.body.email, password: 'secret123' } })).body.token;
+  assert.equal((await call('GET', `/parties/${c.cust.id}/overview`, { token: st })).status, 200);
+  assert.equal((await call('GET', `/parties/${ven.id}/overview`, { token: st })).status, 404);
+  assert.equal((await call('GET', `/parties/${ven.id}/statement`, { token: st })).status, 404);
+});
+
 test('stock: invoice reduces, edit adjusts, delete restores; purchase bill adds; credit note adds back', async () => {
   const c = await setup();
   const d = (await inv(c, 3)).body;

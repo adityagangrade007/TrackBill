@@ -103,3 +103,15 @@ footer.l-foot{background:#0f172a;color:#94a3b8;padding:46px 0 30px}footer .cols{
 .um-head{display:flex;flex-direction:column;padding:8px 10px;border-bottom:1px solid var(--line);margin-bottom:4px}
 .um-out{width:100%;background:none;border:0;cursor:pointer;font:inherit;text-align:left}
 .um-out:hover{color:#b91c1c;background:#fef2f2}
+.plainlink{color:inherit;text-decoration:none}.plainlink:hover{color:var(--brand);text-decoration:underline}
+.clickrow{cursor:pointer}.clickrow:hover td{background:#f8fafc}
+.docsplit{display:grid;grid-template-columns:290px minmax(0,1fr);gap:22px;align-items:start}
+.docrail{position:sticky;top:76px;background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:var(--sh);display:flex;flex-direction:column;max-height:calc(100vh - 100px);overflow:hidden}
+.docrail-head{display:flex;justify-content:space-between;align-items:center;padding:12px 14px 8px}
+.docrail input{margin:0 12px 8px;width:calc(100% - 24px)}
+.docrail-list{overflow:auto;border-top:1px solid var(--line)}
+.docrail-item{display:block;padding:10px 14px;border-bottom:1px solid var(--line);color:var(--ink);text-decoration:none;border-left:3px solid transparent}
+.docrail-item:hover{background:#f8fafc}.docrail-item.on{background:var(--brand-l);border-left-color:var(--brand)}
+.docrail .ell{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:150px}
+@media(max-width:1180px){.docsplit{grid-template-columns:minmax(0,1fr)}.docrail{display:none}}
+@media print{.docsplit{display:block}}

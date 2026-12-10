@@ -19,7 +19,8 @@ export default function DocForm() {
   const [parties, setParties] = useState([]), [items, setItems] = useState([]), [addParty, setAddParty] = useState(false), [scanned, setScanned] = useState(scan || null)
   const [f, setF] = useState(() => {
     const base = { party_id: '', date: today(), due_date: cfg?.payable ? plus(Number(parseDs(me.company)[type]?.due_days) || (parseDs(me.company)[type]?.due_days === 0 ? 0 : 15)) : '', number: '', place_of_supply: '', notes: '', terms: parseDs(me.company)[type]?.terms || me.company.terms || '' }
-    if (!scan || id) return base
+    const pre = new URLSearchParams(window.location.search).get('party') // "New invoice" from a customer page
+    if (!scan || id) return pre && !id ? { ...base, party_id: Number(pre) } : base
     return { ...base, number: scan.number || '', date: scan.date || base.date, due_date: cfg?.payable ? (scan.due_date || base.due_date) : '', party_id: scan.party_id || '', place_of_supply: scan.party_id ? '' : scan.party_state || '', notes: scan.notes || '' }
   })
   // arriving from "Scan": the draft pre-fills the form (the user still reviews and saves)

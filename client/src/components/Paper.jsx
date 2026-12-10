@@ -1,4 +1,22 @@
+import { useEffect, useState } from 'react'
+import QRCode from 'qrcode'
 import { amountInWords, fmtDate, inr } from '../util'
+
+function upiLink(co, d, amount) {
+  const q = { pa: co.upi_id, pn: co.name, am: Number(amount).toFixed(2), cu: 'INR', tn: `${d.number}` }
+  return 'upi://pay?' + Object.entries(q).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&')
+}
+
+function PayQR({ link }) {
+  const [src, setSrc] = useState('')
+  useEffect(() => {
+    let live = true
+    QRCode.toDataURL(link, { margin: 1, width: 240, errorCorrectionLevel: 'M' }).then((u) => live && setSrc(u)).catch(() => live && setSrc(''))
+    return () => { live = false }
+  }, [link])
+  if (!src) return null
+  return <div style={{ marginTop: 14, breakInside: 'avoid' }}><div className="small muted">SCAN TO PAY (UPI)</div><img src={src} alt="UPI payment QR" width="110" height="110" style={{ display: 'block' }} /><div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginTop: 6, maxWidth: 190 }}>{['GPay', 'PhonePe', 'Paytm', 'BHIM'].map((n) => <span key={n} style={{ border: '1px solid var(--line)', borderRadius: 999, padding: '1px 8px', fontSize: 10.5, fontWeight: 600, color: '#444' }}>{n}</span>)}</div></div>
+}
 
 export default function Paper({ d, cfg, co, balance }) {
   const taxed = d.cgst + d.sgst + d.igst > 0 || d.items.some((l) => l.tax > 0)
@@ -30,6 +48,7 @@ export default function Paper({ d, cfg, co, balance }) {
           <div>
             <div className="small muted">AMOUNT IN WORDS</div><b className="small">{amountInWords(d.total)}</b>
             {co.bank_details && <div style={{ marginTop: 14 }}><div className="small muted">BANK DETAILS</div><div className="small" style={{ whiteSpace: 'pre-line' }}>{co.bank_details}</div></div>}
+            {cfg.payable && cfg.party === 'customer' && co.upi_id && balance > 0 && d.status !== 'cancelled' && <PayQR link={upiLink(co, d, balance)} />}
             {d.irn && <div style={{ marginTop: 14 }}><div className="small muted">IRN (demo)</div><code style={{ fontSize: 11, wordBreak: 'break-all' }}>{d.irn}</code></div>}
             {d.eway_no && <div style={{ marginTop: 8 }}><div className="small muted">E-WAY BILL NO. (demo)</div><b>{d.eway_no}</b></div>}
           </div>

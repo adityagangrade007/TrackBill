@@ -30,6 +30,7 @@ const PATHS = {
   up: <path d="m18 15-6-6-6 6" />,
   check: <path d="M20 6 9 17l-5-5" />,
   x: <path d="M18 6 6 18M6 6l12 12" />,
+  history: <><path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" /><path d="M12 7v5l3 2" /></>,
   menu: <path d="M4 6h16M4 12h16M4 18h16" />,
   left: <path d="M19 12H5M12 19l-7-7 7-7" />,
   right: <path d="M5 12h14M12 5l7 7-7 7" />,

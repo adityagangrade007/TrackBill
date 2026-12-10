@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { db, dbKind, tx } from './db.js';
 import { DOC_IMPORT_MAX_DOCS, IMPORT_MAX, checkItem, checkParty, groupDocuments } from './importer.js';
 import { SCAN_MAX_BYTES, SCAN_TYPES, scanEnabled, scanFile } from './scan.js';
+import { auditMiddleware, listActivity } from './audit.js';
 import { DOC_TYPES, computeTotals, fiscalYear, r2 } from './gst.js';
 
 if (process.env.NODE_ENV === 'production' && !process.env.JWT_SECRET) throw new Error('JWT_SECRET must be set in production');
@@ -98,7 +99,7 @@ app.get('/api/public/:token', wrap(async (req) => {
   d.payments = [];
   const { user_id, ...rest } = d;
   const co = await company(user_id);
-  return { ...rest, user_id: undefined, company: { name: co.name, gstin: co.gstin, address: co.address, city: co.city, state: co.state, pincode: co.pincode, phone: co.phone, email: co.email, bank_details: co.bank_details, logo: co.logo, gst_scheme: co.gst_scheme } };
+  return { ...rest, user_id: undefined, company: { name: co.name, gstin: co.gstin, address: co.address, city: co.city, state: co.state, pincode: co.pincode, phone: co.phone, email: co.email, bank_details: co.bank_details, logo: co.logo, gst_scheme: co.gst_scheme, upi_id: co.upi_id } };
 }));
 
 // Short-lived cache of the logged-in user's row, so most requests need no user lookup.
@@ -118,7 +119,7 @@ const ROLES = ['admin', 'accountant', 'staff', 'sales'];
 const SALES_DOCS = ['invoice', 'quotation', 'proforma', 'challan', 'credit_note'];
 const SALES_PATHS = [
   /^\/(me|account|account\/password)$/,
-  /^\/parties(\/\d+(\/statement)?)?$/, /^\/items$/, /^\/items\/\d+$/, /^\/documents$/,
+  /^\/parties(\/\d+(\/(statement|overview))?)?$/, /^\/items$/, /^\/items\/\d+$/, /^\/documents$/,
   /^\/documents\/\d+(\/(duplicate|convert|share|status))?$/,
   /^\/scan(\/status)?$/,
 ];
@@ -145,6 +146,7 @@ async function salesAllowed(req) {
 // Permission rules per role. Returns true when the request is allowed.
 function allowed(role, method, path) {
   if (role === 'owner' || role === 'admin') return true;
+  if (path.startsWith('/activity')) return false;
   const write = method !== 'GET';
   if (path.startsWith('/users') || path.startsWith('/company') && write) return false;
   if (role === 'accountant') return !write || /^\/documents\/\d+\/payments$/.test(path) || path.startsWith('/payments/') || path.startsWith('/expenses');
@@ -168,6 +170,17 @@ const auth = async (req, res, next) => {
   next();
 };
 app.use('/api', auth);
+app.use('/api', auditMiddleware(getUser));
+
+// Activity log: owner and admin only (see allowed()).
+app.get('/api/activity', wrap(async (req, res) => {
+  const { where, args } = await listActivity(req.uid, req.query);
+  const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 50, 1), 200), offset = Math.max(parseInt(req.query.offset, 10) || 0, 0);
+  const rows = await db.prepare(`SELECT * FROM activity_log WHERE ${where} ORDER BY id DESC LIMIT ? OFFSET ?`).all(...args, limit, offset);
+  res.set('X-Total-Count', String((await db.prepare(`SELECT COUNT(*) c FROM activity_log WHERE ${where}`).get(...args)).c));
+  return rows;
+}));
+app.get('/api/activity/people', wrap(async (req) => await db.prepare('SELECT DISTINCT actor_id id, actor_name name FROM activity_log WHERE user_id=? ORDER BY actor_name').all(req.uid)));
 
 app.get('/api/me', wrap(async (req) => ({
   user: { ...publicUser(await db.prepare('SELECT * FROM users WHERE id=?').get(req.userId)), role: req.role, superadmin: req.superadmin },
@@ -175,9 +188,11 @@ app.get('/api/me', wrap(async (req) => ({
 })));
 
 app.put('/api/company', wrap(async (req) => {
-  const f = ['name', 'gstin', 'address', 'city', 'state', 'pincode', 'phone', 'email', 'bank_details', 'terms', 'gst_scheme', 'logo'];
+  const f = ['name', 'gstin', 'address', 'city', 'state', 'pincode', 'phone', 'email', 'bank_details', 'terms', 'gst_scheme', 'logo', 'upi_id'];
   const b = req.body;
   if (b.gst_scheme && !['gst', 'composition', 'nongst'].includes(b.gst_scheme)) throw bad('Invalid GST scheme');
+  if (b.upi_id && !/^[A-Za-z0-9._-]{2,256}@[A-Za-z][A-Za-z0-9.-]{1,63}$/.test(String(b.upi_id).trim())) throw bad('UPI ID looks invalid (example: name@okhdfcbank)');
+  b.upi_id = String(b.upi_id || '').trim();
   if (String(b.logo || '').length > 600000) throw bad('Logo is too large (max ~400 KB)');
   if (b.gst_scheme && b.gst_scheme !== 'nongst' && b.gstin && !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(String(b.gstin).toUpperCase())) throw bad('GSTIN is invalid');
   const clean = {};
@@ -363,9 +378,28 @@ app.delete('/api/parties/:id', wrap(async (req) => {
   return { ok: true };
 }));
 
+// Everything about one customer / vendor on a single screen: totals, every document and every payment.
+app.get('/api/parties/:id/overview', wrap(async (req) => {
+  const p = await db.prepare('SELECT * FROM parties WHERE id=? AND user_id=?').get(req.params.id, req.uid);
+  if (!p || (req.role === 'sales' && p.type !== 'customer')) throw bad('Party not found', 404);
+  const sales = p.type === 'customer';
+  const [main, note] = sales ? ['invoice', 'credit_note'] : ['purchase_bill', 'debit_note'];
+  // a sales person only ever sees sales documents
+  const types = Object.keys(DOC_TYPES).filter((t) => DOC_TYPES[t].side === (sales ? 'sales' : 'purchase') && (req.role !== 'sales' || SALES_DOCS.includes(t)));
+  const marks = types.map(() => '?').join(',');
+  const documents = await db.prepare(`SELECT id,type,number,date,due_date,total,paid,status FROM documents WHERE user_id=? AND party_id=? AND type IN (${marks}) ORDER BY date DESC, id DESC LIMIT 200`).all(req.uid, p.id, ...types);
+  const payments = await db.prepare(`SELECT p.id,p.date,p.amount,p.mode,p.reference,d.number,d.type,d.id document_id FROM payments p JOIN documents d ON d.id=p.document_id WHERE p.user_id=? AND d.party_id=? AND d.type IN (${marks}) ORDER BY p.date DESC, p.id DESC LIMIT 100`).all(req.uid, p.id, ...types);
+  const agg = await db.prepare(`SELECT
+      COALESCE(SUM(CASE WHEN type=? THEN total END),0) billed, COALESCE(SUM(CASE WHEN type=? THEN paid END),0) paid,
+      COALESCE(SUM(CASE WHEN type=? THEN total-paid END),0) due, COALESCE(SUM(CASE WHEN type=? THEN total END),0) credits,
+      COALESCE(SUM(CASE WHEN type=? AND due_date IS NOT NULL AND due_date<? AND total-paid>0.005 THEN total-paid END),0) overdue,
+      COUNT(*) docs, MAX(date) last_date
+    FROM documents WHERE user_id=? AND party_id=? AND type IN (${marks})`).get(main, main, main, note, main, today(), req.uid, p.id, ...types);
+  return { party: p, stats: { billed: r2(agg.billed), paid: r2(agg.paid), balance: r2(agg.due - agg.credits), overdue: r2(agg.overdue), documents: agg.docs, last_date: agg.last_date }, documents, payments };
+}));
 app.get('/api/parties/:id/statement', wrap(async (req) => {
   const p = await db.prepare('SELECT * FROM parties WHERE id=? AND user_id=?').get(req.params.id, req.uid);
-  if (!p) throw bad('Party not found', 404);
+  if (!p || (req.role === 'sales' && p.type !== 'customer')) throw bad('Party not found', 404);
   const { from, to } = range(req);
   const sales = p.type === 'customer';
   const [main, note] = sales ? ['invoice', 'credit_note'] : ['purchase_bill', 'debit_note'];

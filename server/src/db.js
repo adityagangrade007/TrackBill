@@ -110,6 +110,11 @@ CREATE INDEX IF NOT EXISTS idx_items_user ON items(user_id);
 CREATE INDEX IF NOT EXISTS idx_parties_user ON parties(user_id, type);
 CREATE INDEX IF NOT EXISTS idx_payments_doc ON payments(document_id);
 CREATE INDEX IF NOT EXISTS idx_docitems_doc ON document_items(document_id);
+CREATE TABLE IF NOT EXISTS activity_log (
+  id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, actor_id INTEGER, actor_name TEXT DEFAULT '', actor_role TEXT DEFAULT '',
+  action TEXT NOT NULL, entity TEXT DEFAULT '', entity_id INTEGER, label TEXT DEFAULT '', detail TEXT DEFAULT '', created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_activity_user ON activity_log(user_id, id);
 `;
 
 // Columns added after the first release. Each is attempted once; "duplicate column" means it already exists.
@@ -122,6 +127,7 @@ const MIGRATIONS = [
   "ALTER TABLE companies ADD COLUMN doc_settings TEXT DEFAULT '{}'",
   "ALTER TABLE companies ADD COLUMN gst_scheme TEXT DEFAULT ''",
   "ALTER TABLE companies ADD COLUMN logo TEXT DEFAULT ''",
+  "ALTER TABLE companies ADD COLUMN upi_id TEXT DEFAULT ''",
 ];
 
 if (!remote && dbFile !== ':memory:') await client.execute('PRAGMA journal_mode = WAL');
