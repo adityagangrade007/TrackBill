@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Navigate, useNavigate, useParams } from 'react-router-dom'
+import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { api } from '../api'
 import { useAuth } from '../auth'
 import Icon from '../components/Icon'
@@ -14,10 +14,16 @@ export default function DocForm() {
   const { type, id } = useParams()
   const cfg = DOCS[type]
   const nav = useNavigate()
+  const scan = useLocation().state?.scan
   const { me } = useAuth()
-  const [parties, setParties] = useState([]), [items, setItems] = useState([]), [addParty, setAddParty] = useState(false)
-  const [f, setF] = useState({ party_id: '', date: today(), due_date: cfg?.payable ? plus(Number(parseDs(me.company)[type]?.due_days) || (parseDs(me.company)[type]?.due_days === 0 ? 0 : 15)) : '', number: '', place_of_supply: '', notes: '', terms: parseDs(me.company)[type]?.terms || me.company.terms || '' })
-  const [lines, setLines] = useState([blank()])
+  const [parties, setParties] = useState([]), [items, setItems] = useState([]), [addParty, setAddParty] = useState(false), [scanned, setScanned] = useState(scan || null)
+  const [f, setF] = useState(() => {
+    const base = { party_id: '', date: today(), due_date: cfg?.payable ? plus(Number(parseDs(me.company)[type]?.due_days) || (parseDs(me.company)[type]?.due_days === 0 ? 0 : 15)) : '', number: '', place_of_supply: '', notes: '', terms: parseDs(me.company)[type]?.terms || me.company.terms || '' }
+    if (!scan || id) return base
+    return { ...base, number: scan.number || '', date: scan.date || base.date, due_date: cfg?.payable ? (scan.due_date || base.due_date) : '', party_id: scan.party_id || '', place_of_supply: scan.party_id ? '' : scan.party_state || '', notes: scan.notes || '' }
+  })
+  // arriving from "Scan": the draft pre-fills the form (the user still reviews and saves)
+  const [lines, setLines] = useState(() => (scan?.items?.length && !id ? scan.items.map((l) => ({ item_id: l.item_id || '', name: l.name, hsn: l.hsn, unit: l.unit, qty: l.qty, rate: l.rate, discount_pct: l.discount_pct, gst_rate: l.gst_rate })) : [blank()]))
   const [err, setErr] = useState(''), [busy, setBusy] = useState(false), [ready, setReady] = useState(!id)
 
   useEffect(() => {
@@ -64,6 +70,13 @@ export default function DocForm() {
       <div className="pagehead"><h1>{id ? 'Edit' : 'New'} {cfg.label.toLowerCase()}</h1>
         <div className="row"><button type="button" className="btn" onClick={() => nav(-1)}>Cancel</button><button className="btn primary" disabled={busy}>{busy ? 'Saving…' : 'Save ' + cfg.label.toLowerCase()}</button></div></div>
       {err && <div className="alert err">{err}</div>}
+      {scanned && (
+        <div className="alert info">
+          <b>Filled from your scan.</b> Please check every value before saving.
+          {scanned.warnings?.map((w, i) => <div key={i}>• {w}</div>)}
+          {!scanned.party_id && scanned.party_name && <div>• {partyLabel} “{scanned.party_name}” is not in your list. <button type="button" className="btn sm" onClick={() => setAddParty(true)}>Add {partyLabel.toLowerCase()}</button></div>}
+          <button type="button" className="btn sm" style={{ marginTop: 6 }} onClick={() => setScanned(null)}>Dismiss</button>
+        </div>)}
       {!me.company.state && <div className="alert info">Tip: set your business state in Settings so CGST/SGST vs IGST is chosen correctly.</div>}
       <div className="card mb">
         <div className="grid g4">
@@ -112,7 +125,7 @@ export default function DocForm() {
           <div className="grand"><span>Total</span><span>{inr(t.total)}</span></div>
         </div>
       </div>
-      {addParty && <PartyForm type={cfg.party} onClose={() => setAddParty(false)} onSaved={(p) => { setParties([...parties, p]); setF({ ...f, party_id: p.id, place_of_supply: '' }); setAddParty(false) }} />}
+      {addParty && <PartyForm type={cfg.party} party={!f.party_id && scanned?.party_name ? { name: scanned.party_name, gstin: scanned.party_gstin, state: scanned.party_state } : undefined} onClose={() => setAddParty(false)} onSaved={(p) => { setParties([...parties, p]); setF({ ...f, party_id: p.id, place_of_supply: '' }); setAddParty(false) }} />}
     </form>
   )
 }

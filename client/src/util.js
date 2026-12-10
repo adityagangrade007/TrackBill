@@ -92,6 +92,8 @@ const CAN = {
   deleteItem: FULL,
   importCsv: [...FULL, 'staff'],
   writeExpense: [...FULL, 'accountant'],
+  scanDoc: [...FULL, 'staff', 'sales'],
+  scanExpense: [...FULL, 'accountant'],
 }
 export const can = (role, action) => (CAN[action] || []).includes(role)
 

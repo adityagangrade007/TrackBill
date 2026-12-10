@@ -1,6 +1,7 @@
 import { useState } from 'react'
-import { Link, Navigate, useParams } from 'react-router-dom'
+import { Link, Navigate, useNavigate, useParams } from 'react-router-dom'
 import ImportModal from '../components/ImportModal'
+import ScanModal from '../components/ScanModal'
 import Icon from '../components/Icon'
 import Pager from '../components/Pager'
 import { usePage, usePaged, useDebounced } from '../useApi'
@@ -13,7 +14,8 @@ export default function DocList() {
   const { type } = useParams()
   const cfg = DOCS[type]
   const role = useAuth().me?.user.role
-  const [q, setQ] = useState(''), [status, setStatus] = useState(''), [importing, setImporting] = useState(false)
+  const [q, setQ] = useState(''), [status, setStatus] = useState(''), [importing, setImporting] = useState(false), [scanning, setScanning] = useState(false)
+  const nav = useNavigate()
   const dq = useDebounced(q)
   const url = `/documents?type=${type}&q=${encodeURIComponent(dq)}${status ? `&status=${status}` : ''}`
   const [page, setPage] = usePage(url)
@@ -22,7 +24,7 @@ export default function DocList() {
   const statuses = cfg.payable ? ['unpaid', 'partial', 'paid'] : cfg.statuses || []
   return (
     <>
-      <div className="pagehead"><h1>{cfg.plural}</h1><div className="row">{can(role, 'importCsv') && <button className="btn" onClick={() => setImporting(true)}><Icon name="upload" /> Import</button>}{can(role, 'writeDoc') && <Link className="btn primary" to={`/app/d/${type}/new`}>+ New {cfg.label.toLowerCase()}</Link>}</div></div>
+      <div className="pagehead"><h1>{cfg.plural}</h1><div className="row">{can(role, 'scanDoc') && <button className="btn" onClick={() => setScanning(true)}><Icon name="camera" /> Scan</button>}{can(role, 'importCsv') && <button className="btn" onClick={() => setImporting(true)}><Icon name="upload" /> Import</button>}{can(role, 'writeDoc') && <Link className="btn primary" to={`/app/d/${type}/new`}>+ New {cfg.label.toLowerCase()}</Link>}</div></div>
       {err && <div className="alert err">{err}</div>}
       <div className="toolbar">
         <input placeholder="Search number or party…" value={q} onChange={(e) => setQ(e.target.value)} />
@@ -40,6 +42,7 @@ export default function DocList() {
             <tfoot><tr><td colSpan={cfg.payable ? 4 : 3} className="right"><b>Total ({count})</b></td><td className="right"><b>{inr(grand)}</b></td><td colSpan={cfg.payable ? 2 : 1} /></tr></tfoot></table>)}
         <Pager page={page} size={PAGE} total={count} onPage={setPage} loading={loading} />
       </div>
+      {scanning && <ScanModal kind="document" docType={type} label={cfg.label} party={cfg.party} onClose={() => setScanning(false)} onResult={(draft) => nav(`/app/d/${type}/new`, { state: { scan: draft } })} />}
       {importing && <ImportModal kind="documents" docType={type} label={cfg.plural} onClose={() => setImporting(false)} onDone={() => { setImporting(false); reload() }} />}
     </>
   )

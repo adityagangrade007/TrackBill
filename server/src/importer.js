@@ -107,3 +107,5 @@ export function groupDocuments(rows) {
   }
   return { docs, errors };
 }
+
+export { text, num, GST_RATES, UNITS, GSTIN, stateByLower };

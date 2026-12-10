@@ -1,13 +1,18 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
 import Modal from '../components/Modal'
-import { PAY_MODES, fmtDate, inr, today } from '../util'
+import ScanModal from '../components/ScanModal'
+import Icon from '../components/Icon'
+import { useAuth } from '../auth'
+import { PAY_MODES, can, fmtDate, inr, today } from '../util'
 
 const CATS = ['Rent', 'Salary', 'Electricity', 'Transport', 'Office supplies', 'Marketing', 'Repairs', 'Travel', 'Professional fees', 'General']
 
 const blank = () => ({ date: today(), category: 'General', payee: '', amount: '', gst_amount: '', mode: 'Cash', notes: '' })
 
 export default function Expenses() {
+  const role = useAuth().me?.user.role
+  const [scanning, setScanning] = useState(false), [scanWarn, setScanWarn] = useState([])
   const [rows, setRows] = useState(null), [f, setF] = useState(() => (new URLSearchParams(window.location.search).get('new') ? blank() : null)), [err, setErr] = useState('')
   const load = useCallback(() => api.get('/expenses').then(setRows).catch((e) => setErr(e.message)), [])
   useEffect(() => { load() }, [load])
@@ -19,7 +24,7 @@ export default function Expenses() {
   const byCat = Object.entries((rows || []).reduce((m, r) => ({ ...m, [r.category]: (m[r.category] || 0) + r.amount }), {})).sort((a, b) => b[1] - a[1])
   return (
     <>
-      <div className="pagehead"><h1>Expenses</h1><button className="btn primary" onClick={() => setF(blank())}>+ Add expense</button></div>
+      <div className="pagehead"><h1>Expenses</h1><div className="row">{can(role, 'scanExpense') && <button className="btn" onClick={() => setScanning(true)}><Icon name="camera" /> Scan bill</button>}<button className="btn primary" onClick={() => { setScanWarn([]); setF(blank()) }}>+ Add expense</button></div></div>
       {err && !f && <div className="alert err">{err}</div>}
       <div className="grid g4 mb">
         <div className="card stat"><span className="l">Total expenses</span><span className="v">{inr(total)}</span></div>
@@ -31,10 +36,12 @@ export default function Expenses() {
             <tbody>{rows.map((r) => <tr key={r.id}><td>{fmtDate(r.date)}</td><td>{r.category}<div className="small muted">{r.notes}</div></td><td>{r.payee || '—'}</td><td>{r.mode}</td><td className="right">{r.gst_amount ? inr(r.gst_amount) : '—'}</td><td className="right"><b>{inr(r.amount)}</b></td>
               <td className="right"><button className="btn sm danger" onClick={async () => { if (confirm('Delete this expense?')) { await api.del(`/expenses/${r.id}`); load() } }}>Delete</button></td></tr>)}</tbody></table>)}
       </div>
+      {scanning && <ScanModal kind="expense" onClose={() => setScanning(false)} onResult={({ warnings, ...d }) => { setScanning(false); setScanWarn(warnings || []); setF({ ...blank(), ...Object.fromEntries(Object.entries(d).filter(([, v]) => v !== '')) }) }} />}
       {f && (
         <Modal title="Add expense" onClose={() => setF(null)}>
           <form className="grid g2" onSubmit={save}>
             {err && <div className="alert err" style={{ gridColumn: '1/-1' }}>{err}</div>}
+            {scanWarn.length > 0 && <div className="alert info" style={{ gridColumn: '1/-1' }}><b>Filled from your scan.</b> Please check the values.{scanWarn.map((w, i) => <div key={i}>• {w}</div>)}</div>}
             <div><label className="f">Date</label><input type="date" required value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} /></div>
             <div><label className="f">Category</label><select value={f.category} onChange={(e) => setF({ ...f, category: e.target.value })}>{CATS.map((c) => <option key={c}>{c}</option>)}</select></div>
             <div><label className="f">Total amount (₹)</label><input type="number" min="0.01" step="0.01" required autoFocus value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} /></div>

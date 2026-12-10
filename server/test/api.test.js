@@ -447,6 +447,40 @@ test('import documents: groups rows by number, creates parties, leaves stock alo
   assert.equal((await call('GET', '/parties?type=vendor', { token: c.token })).body.some((p) => p.name === 'Supplier Q'), true);
 });
 
+test('scan: returns a validated draft, matches existing parties, enforces limits and roles', async () => {
+  const { scanner } = await import('../src/scan.js');
+  const c = await setup(); // has a customer named "Cust"
+  const png = 'iVBORw0KGgo=';
+  assert.equal((await call('POST', '/scan', { token: c.token, body: { kind: 'document', type: 'invoice', media_type: 'image/png', data: png } })).status, 503, 'no key configured');
+  scanner.override = async (kind) => kind === 'expense'
+    ? { readable: true, date: '12/05/2026', payee: 'Shell', amount: 500, gst_amount: 600, category: 'transport', mode: 'upi', notes: '' }
+    : { readable: true, number: 'X-1', date: '2026-04-01', due_date: '', party_name: 'cust', party_gstin: 'BAD', party_state: 'kerala', notes: '',
+        items: [{ name: 'Good', hsn: '', unit: 'kg', qty: 2, rate: 10, discount_pct: 0, gst_rate: 18 }, { name: 'Bad qty', hsn: '', unit: 'NOS', qty: 0, rate: 1, discount_pct: 0, gst_rate: 18 }, { name: 'Odd gst', hsn: '', unit: 'NOS', qty: 1, rate: 1, discount_pct: 200, gst_rate: 17 }] };
+  try {
+    const ok = (await call('POST', '/scan', { token: c.token, body: { kind: 'document', type: 'invoice', media_type: 'image/png', data: png } })).body;
+    assert.equal(ok.party_id > 0, true, 'matched existing customer, case-insensitive');
+    assert.equal(ok.party_gstin, ''); assert.equal(ok.party_state, 'Kerala');
+    assert.equal(ok.items.length, 2); assert.equal(ok.items[0].unit, 'KG'); assert.equal(ok.items[1].gst_rate, 18); assert.equal(ok.items[1].discount_pct, 0);
+    assert.equal(ok.warnings.length >= 2, true);
+    const ex = (await call('POST', '/scan', { token: c.token, body: { kind: 'expense', media_type: 'image/png', data: png } })).body;
+    assert.equal(ex.date, '2026-05-12'); assert.equal(ex.category, 'Transport'); assert.equal(ex.mode, 'UPI'); assert.equal(ex.gst_amount, '', 'gst above total is dropped');
+    assert.equal((await call('POST', '/scan', { token: c.token, body: { kind: 'document', type: 'invoice', media_type: 'text/html', data: png } })).status, 400);
+    assert.equal((await call('POST', '/scan', { token: c.token, body: { kind: 'nope', media_type: 'image/png', data: png } })).status, 400);
+    const email = `scan${++n}@t.in`;
+    await call('POST', '/users', { token: c.token, body: { name: 's', email, password: 'secret1', role: 'sales' } });
+    const sales = (await call('POST', '/auth/login', { body: { email, password: 'secret1' } })).body.token;
+    assert.equal((await call('POST', '/scan', { token: sales, body: { kind: 'document', type: 'invoice', media_type: 'image/png', data: png } })).status, 200);
+    assert.equal((await call('POST', '/scan', { token: sales, body: { kind: 'document', type: 'purchase_bill', media_type: 'image/png', data: png } })).status, 403);
+    assert.equal((await call('POST', '/scan', { token: sales, body: { kind: 'expense', media_type: 'image/png', data: png } })).status, 403);
+    const acct = `acc${++n}@t.in`;
+    await call('POST', '/users', { token: c.token, body: { name: 'a', email: acct, password: 'secret1', role: 'accountant' } });
+    const at = (await call('POST', '/auth/login', { body: { email: acct, password: 'secret1' } })).body.token;
+    assert.equal((await call('POST', '/scan', { token: at, body: { kind: 'document', type: 'invoice', media_type: 'image/png', data: png } })).status, 403);
+    scanner.override = async () => ({ readable: false });
+    assert.equal((await call('POST', '/scan', { token: c.token, body: { kind: 'document', type: 'invoice', media_type: 'image/png', data: png } })).status, 422);
+  } finally { scanner.override = null; }
+});
+
 test('import vendors: same name may exist as a customer; vendors are kept separate', async () => {
   const c = await setup();
   const r = (await call('POST', '/import/vendors', { token: c.token, body: { rows: [{ name: 'Cust' }, { name: 'Supplier One' }] } })).body;

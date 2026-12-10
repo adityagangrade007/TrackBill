@@ -9,6 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { db, dbKind, tx } from './db.js';
 import { DOC_IMPORT_MAX_DOCS, IMPORT_MAX, checkItem, checkParty, groupDocuments } from './importer.js';
+import { SCAN_MAX_BYTES, SCAN_TYPES, scanEnabled, scanFile } from './scan.js';
 import { DOC_TYPES, computeTotals, fiscalYear, r2 } from './gst.js';
 
 if (process.env.NODE_ENV === 'production' && !process.env.JWT_SECRET) throw new Error('JWT_SECRET must be set in production');
@@ -21,7 +22,8 @@ app.use((req, res, next) => {
   res.set({ 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'SAMEORIGIN', 'Referrer-Policy': 'same-origin' });
   next();
 });
-app.use(express.json({ limit: '2mb' }));
+const smallJson = express.json({ limit: '2mb' });
+app.use((req, res, next) => (req.path === '/api/scan' ? next() : smallJson(req, res, next)));
 
 // Simple in-memory login throttle: 10 failed attempts per 15 minutes per IP + email.
 const failures = new Map();
@@ -118,6 +120,7 @@ const SALES_PATHS = [
   /^\/(me|account|account\/password)$/,
   /^\/parties(\/\d+(\/statement)?)?$/, /^\/items$/, /^\/items\/\d+$/, /^\/documents$/,
   /^\/documents\/\d+(\/(duplicate|convert|share|status))?$/,
+  /^\/scan(\/status)?$/,
 ];
 async function salesAllowed(req) {
   const { method, path } = req;
@@ -447,6 +450,34 @@ app.post('/api/import/documents/:type', wrap(async (req) => {
   }
   errors.sort((a, b) => a.row - b.row);
   return { created, skipped, partiesCreated, errors: errors.slice(0, 100), errorCount: errors.length };
+}));
+
+// ---------- scan a bill / quotation / receipt (OCR via Claude); returns a draft for review, saves nothing ----------
+const scanUse = new Map();
+const SCAN_PER_HOUR = Number(process.env.SCAN_PER_HOUR) || 40;
+app.get('/api/scan/status', wrap(async () => ({ enabled: scanEnabled() })));
+app.post('/api/scan', express.json({ limit: '14mb' }), wrap(async (req) => {
+  if (!scanEnabled()) throw bad('Scanning is not set up on this server yet. Ask your administrator to add ANTHROPIC_API_KEY.', 503);
+  const { kind, type, media_type: mt, data } = req.body || {};
+  if (!['document', 'expense'].includes(kind)) throw bad('Unknown scan type');
+  if (kind === 'document' && !DOC_TYPES[type]) throw bad('Unknown document type');
+  if (req.role === 'sales' && !(kind === 'document' && SALES_DOCS.includes(type))) throw bad('Your role does not allow this action', 403);
+  if (!SCAN_TYPES.includes(mt)) throw bad('Upload a JPG, PNG, WebP or PDF file');
+  if (typeof data !== 'string' || !data || !/^[A-Za-z0-9+/=]+$/.test(data)) throw bad('The file could not be read');
+  if (data.length * 0.75 > SCAN_MAX_BYTES) throw bad('This file is too large (limit 8 MB). Try a smaller photo or fewer PDF pages.', 413);
+  const hit = (scanUse.get(req.uid) || []).filter((t) => Date.now() - t < 3600e3);
+  if (hit.length >= SCAN_PER_HOUR) throw bad('Scan limit reached for this hour. Please try again later.', 429);
+  scanUse.set(req.uid, [...hit, Date.now()]);
+  const co = await company(req.uid);
+  const cfg = DOC_TYPES[type];
+  const draft = await scanFile(kind, { media_type: mt, data }, { label: cfg?.label || '', party: cfg && ['purchase_order', 'purchase_bill', 'debit_note'].includes(type) ? 'vendor' : 'customer', company: co.name, gstin: co.gstin });
+  if (kind === 'expense') return draft;
+  // match the party and items already in the books so the form can pre-select them
+  const partyType = ['purchase_order', 'purchase_bill', 'debit_note'].includes(type) ? 'vendor' : 'customer';
+  const parties = await db.prepare('SELECT id,name,gstin FROM parties WHERE user_id=? AND type=?').all(req.uid, partyType);
+  const p = (draft.party_gstin && parties.find((x) => x.gstin && x.gstin.toUpperCase() === draft.party_gstin)) || parties.find((x) => lc(x.name) === lc(draft.party_name));
+  const items = new Map((await db.prepare('SELECT id,name FROM items WHERE user_id=?').all(req.uid)).map((i) => [lc(i.name), i.id]));
+  return { ...draft, party_id: p?.id || null, items: draft.items.map((l) => ({ ...l, item_id: items.get(lc(l.name)) || null })) };
 }));
 
 // ---------- items ----------

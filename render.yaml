@@ -20,6 +20,9 @@ services:
         sync: false
       - key: TURSO_AUTH_TOKEN
         sync: false
+      # Optional: turns on "Scan" (OCR of bills and receipts via Claude). Leave blank to keep the feature off.
+      - key: ANTHROPIC_API_KEY
+        sync: false
       # Platform super admin (you will be asked for these when applying the blueprint)
       - key: SUPERADMIN_EMAIL
         sync: false
