@@ -3,11 +3,12 @@ import { BASE, getToken } from '../api'
 import Icon from '../components/Icon'
 import { downloadCsv } from '../csv'
 import { useApi } from '../useApi'
+import DateRange from '../components/DateRange'
+import { makeRange } from '../dateRange'
 import { fmtDate, inr } from '../util'
 
 const TABS = [['gst', 'GST summary'], ['sales', 'Sales'], ['purchase', 'Purchases'], ['recv', 'Receivables'], ['pay', 'Payables'], ['stock', 'Stock'], ['export', 'Export data']]
 const todayStr = () => new Date().toISOString().slice(0, 10)
-const fyStart = () => { const d = new Date(); return `${d.getMonth() >= 3 ? d.getFullYear() : d.getFullYear() - 1}-04-01` }
 
 const Table = ({ cols, rows, empty = 'No data for this period.', foot }) => rows.length === 0 ? <div className="empty">{empty}</div> : (
   <table><thead><tr>{cols.map((c) => <th key={c[0]} className={c[2] ? 'right' : ''}>{c[0]}</th>)}</tr></thead>
@@ -32,7 +33,8 @@ function Section({ title, rows, cols, csv, file, empty, foot, totalRow, children
 }
 
 export default function Reports() {
-  const [tab, setTab] = useState('gst'), [from, setFrom] = useState(fyStart()), [to, setTo] = useState(todayStr)
+  const [tab, setTab] = useState('gst'), [rng, setRng] = useState(() => makeRange('fy'))
+  const { from, to } = rng
   const [dlErr, setErr] = useState('')
   const r = `from=${from}&to=${to}`
   const url = { gst: `/reports/gst?${r}`, sales: `/reports/sales?${r}`, purchase: `/reports/sales?side=purchase&${r}`, recv: '/reports/outstanding', pay: '/reports/outstanding?side=purchase', stock: '/reports/stock', export: '/me' }[tab]
@@ -54,7 +56,7 @@ export default function Reports() {
   return (
     <>
       <div className="pagehead"><h1>Reports</h1>
-        {dated && <div className="row"><input type="date" value={from} onChange={(e) => setFrom(e.target.value)} style={{ width: 160 }} /><span className="muted">to</span><input type="date" value={to} onChange={(e) => setTo(e.target.value)} style={{ width: 160 }} /></div>}</div>
+        {dated && <DateRange value={rng} onChange={setRng} noAll />}</div>
       <div className="row wrap mb">{TABS.map(([k, l]) => <button key={k} className={'btn sm ' + (tab === k ? 'primary' : '')} onClick={() => setTab(k)}>{l}</button>)}</div>
       {err && <div className="alert err">{err}</div>}
       {!data && !err && <div className="empty">Loading…</div>}

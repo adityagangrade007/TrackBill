@@ -721,12 +721,18 @@ app.delete('/api/payments/:id', wrap(async (req) => {
   });
   return await loadDoc(req.uid, d.id);
 }));
-app.get('/api/payments', wrap(async (req) => await db.prepare(`
+app.get('/api/payments', wrap(async (req) => {
+  const { from, to } = range(req);
+  return await db.prepare(`
   SELECT p.*, d.number, d.type, d.party_name FROM payments p JOIN documents d ON d.id=p.document_id
-  WHERE p.user_id=? ORDER BY p.date DESC, p.id DESC`).all(req.uid)));
+  WHERE p.user_id=? AND p.date>=? AND p.date<=? ORDER BY p.date DESC, p.id DESC`).all(req.uid, from, to);
+}));
 
 // ---------- expenses ----------
-app.get('/api/expenses', wrap(async (req) => await db.prepare('SELECT * FROM expenses WHERE user_id=? ORDER BY date DESC, id DESC').all(req.uid)));
+app.get('/api/expenses', wrap(async (req) => {
+  const { from, to } = range(req);
+  return await db.prepare('SELECT * FROM expenses WHERE user_id=? AND date>=? AND date<=? ORDER BY date DESC, id DESC').all(req.uid, from, to);
+}));
 app.post('/api/expenses', wrap(async (req) => {
   const b = req.body, amount = r2(b.amount);
   if (!(amount > 0)) throw bad('Enter a valid amount');

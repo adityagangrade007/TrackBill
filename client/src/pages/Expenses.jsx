@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
 import Modal from '../components/Modal'
+import DateRange from '../components/DateRange'
+import { makeRange } from '../dateRange'
 import ScanModal from '../components/ScanModal'
 import Icon from '../components/Icon'
 import { useAuth } from '../auth'
@@ -14,7 +16,8 @@ export default function Expenses() {
   const role = useAuth().me?.user.role
   const [scanning, setScanning] = useState(false), [scanWarn, setScanWarn] = useState([])
   const [rows, setRows] = useState(null), [f, setF] = useState(() => (new URLSearchParams(window.location.search).get('new') ? blank() : null)), [err, setErr] = useState('')
-  const load = useCallback(() => api.get('/expenses').then(setRows).catch((e) => setErr(e.message)), [])
+  const [rng, setRng] = useState(() => makeRange('all'))
+  const load = useCallback(() => api.get(`/expenses?from=${rng.from}&to=${rng.to}`).then(setRows).catch((e) => setErr(e.message)), [rng.from, rng.to])
   useEffect(() => { load() }, [load])
   const save = async (e) => {
     e.preventDefault(); setErr('')
@@ -26,6 +29,7 @@ export default function Expenses() {
     <>
       <div className="pagehead"><h1>Expenses</h1><div className="row">{can(role, 'scanExpense') && <button className="btn" onClick={() => setScanning(true)}><Icon name="camera" /> Scan bill</button>}<button className="btn primary" onClick={() => { setScanWarn([]); setF(blank()) }}>+ Add expense</button></div></div>
       {err && !f && <div className="alert err">{err}</div>}
+      <div className="mb"><DateRange value={rng} onChange={setRng} /></div>
       <div className="grid g4 mb">
         <div className="card stat"><span className="l">Total expenses</span><span className="v">{inr(total)}</span></div>
         {byCat.slice(0, 3).map(([c, v]) => <div className="card stat" key={c}><span className="l">{c}</span><span className="v">{inr(v)}</span></div>)}

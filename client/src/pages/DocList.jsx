@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom'
 import ImportModal from '../components/ImportModal'
+import DateRange from '../components/DateRange'
+import { makeRange } from '../dateRange'
 import ScanModal from '../components/ScanModal'
 import Icon from '../components/Icon'
 import Pager from '../components/Pager'
@@ -14,10 +16,10 @@ export default function DocList() {
   const { type } = useParams()
   const cfg = DOCS[type]
   const role = useAuth().me?.user.role
-  const [q, setQ] = useState(''), [status, setStatus] = useState(''), [importing, setImporting] = useState(false), [scanning, setScanning] = useState(false)
+  const [q, setQ] = useState(''), [status, setStatus] = useState(''), [importing, setImporting] = useState(false), [scanning, setScanning] = useState(false), [rng, setRng] = useState(() => makeRange('all'))
   const nav = useNavigate()
   const dq = useDebounced(q)
-  const url = `/documents?type=${type}&q=${encodeURIComponent(dq)}${status ? `&status=${status}` : ''}`
+  const url = `/documents?type=${type}&q=${encodeURIComponent(dq)}${status ? `&status=${status}` : ''}${rng.from ? `&from=${rng.from}` : ''}${rng.to ? `&to=${rng.to}` : ''}`
   const [page, setPage] = usePage(url)
   const { data: rows, total: count, sum: grand, error: err, loading, reload } = usePaged(cfg ? url : '/me', page, PAGE)
   if (!cfg) return <Navigate to="/app" replace />
@@ -28,6 +30,7 @@ export default function DocList() {
       {err && <div className="alert err">{err}</div>}
       <div className="toolbar">
         <input placeholder="Search number or party…" value={q} onChange={(e) => setQ(e.target.value)} />
+        <DateRange value={rng} onChange={setRng} />
         {statuses.length > 0 && <select value={status} onChange={(e) => setStatus(e.target.value)}><option value="">All statuses</option>{statuses.map((s) => <option key={s}>{s}</option>)}</select>}
       </div>
       <div className={'card tbl' + (loading ? ' dim' : '')}>
