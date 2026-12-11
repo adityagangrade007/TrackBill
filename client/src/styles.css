@@ -115,3 +115,4 @@ footer.l-foot{background:#0f172a;color:#94a3b8;padding:46px 0 30px}footer .cols{
 .docrail .ell{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:150px}
 @media(max-width:1180px){.docsplit{grid-template-columns:minmax(0,1fr)}.docrail{display:none}}
 @media print{.docsplit{display:block}}
+.btn.disabled{opacity:.55;pointer-events:none}

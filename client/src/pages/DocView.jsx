@@ -36,7 +36,7 @@ export default function DocView() {
   const cfg = DOCS[type]
   const nav = useNavigate()
   const role = useAuth().me?.user.role
-  const [d, setD] = useState(null), [err, setErr] = useState(''), [msg, setMsg] = useState(''), [pay, setPay] = useState(null), [share, setShare] = useState(false)
+  const [d, setD] = useState(null), [err, setErr] = useState(''), [msg, setMsg] = useState(''), [pay, setPay] = useState(null), [share, setShare] = useState(false), [remind, setRemind] = useState(false)
   const load = useCallback(() => api.get(`/documents/${id}`).then(setD).catch((e) => setErr(e.message)), [id])
   useEffect(() => { load() }, [load])
   if (err && !d) return <div className="alert err">{err}</div>
@@ -59,6 +59,7 @@ export default function DocView() {
         <div className="row wrap">
           <button className="btn" onClick={() => window.print()}><Icon name="printer" /> Print / PDF</button>
           {can(role, 'writeDoc') && <button className="btn" onClick={() => setShare(true)}><Icon name="share" /> Share</button>}
+          {cfg.payable && cfg.party === 'customer' && balance > 0.005 && can(role, 'writeDoc') && <button className="btn" onClick={() => setRemind(true)}><Icon name="bell" /> Remind</button>}
           {cfg.payable && balance > 0.005 && can(role, 'recordPayment') && <button className="btn primary" onClick={() => setPay({ amount: balance, date: today(), mode: 'Cash', reference: '' })}>Record payment</button>}
           {cfg.convert && d.status !== 'converted' && can(role, 'writeDoc') && <button className="btn primary" onClick={convert}>{cfg.convert}</button>}
           {einv && can(role, 'eInvoice') && <button className="btn" onClick={() => run(() => api.post(`/documents/${id}/einvoice`), 'E-invoice IRN generated (demo mode).')}>{d.irn ? <><Icon name="check" /> IRN generated</> : <><Icon name="filecheck" /> Generate e-invoice</>}</button>}
@@ -87,6 +88,7 @@ export default function DocView() {
         </div>)}
 
       {share && <ShareModal d={d} cfg={cfg} onClose={() => setShare(false)} />}
+      {remind && <ShareModal reminder d={d} cfg={cfg} onClose={() => setRemind(false)} />}
 
       {pay && (
         <Modal title="Record payment" onClose={() => setPay(null)}>

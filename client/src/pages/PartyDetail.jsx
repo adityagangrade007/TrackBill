@@ -3,6 +3,8 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api } from '../api'
 import Icon from '../components/Icon'
 import PartyForm from '../components/PartyForm'
+import Modal from '../components/Modal'
+import { balanceReminder, waLink } from '../remind'
 import { useApi } from '../useApi'
 import { useAuth } from '../auth'
 import { DOCS, can, fmtDate, inr } from '../util'
@@ -10,12 +12,12 @@ import { DOCS, can, fmtDate, inr } from '../util'
 export default function PartyDetail() {
   const { id } = useParams()
   const nav = useNavigate()
-  const role = useAuth().me?.user.role
+  const me = useAuth().me, role = me?.user.role
   const { data: d, error, reload } = useApi(`/parties/${id}/overview`)
-  const [edit, setEdit] = useState(false), [tab, setTab] = useState(''), [actionErr, setErr] = useState('')
+  const [edit, setEdit] = useState(false), [tab, setTab] = useState(''), [rem, setRem] = useState(null), [actionErr, setErr] = useState('')
   if (error) return <div className="alert err">{error}</div>
   if (!d) return <div className="empty">Loading…</div>
-  const { party: p, stats: s } = d
+  const { party: p, stats: s } = d, co = me?.company.name || 'us'
   const sales = p.type === 'customer', back = sales ? '/app/customers' : '/app/vendors'
   const mainType = sales ? 'invoice' : 'purchase_bill'
   const types = [...new Set(d.documents.map((x) => x.type))]
@@ -31,6 +33,7 @@ export default function PartyDetail() {
         <div><Link to={back} className="small"><Icon name="left" size={14} /> {sales ? 'Customers' : 'Vendors'}</Link><h1>{p.name}</h1></div>
         <div className="row wrap">
           {can(role, 'writeDoc') && <Link className="btn primary" to={`/app/d/${mainType}/new?party=${p.id}`}><Icon name="plus" /> New {DOCS[mainType].label.toLowerCase()}</Link>}
+          {sales && s.balance > 0.005 && can(role, 'writeDoc') && <button className="btn" onClick={() => setRem({ phone: p.phone || '', text: balanceReminder(p, d.documents.filter((x) => x.type === 'invoice' && x.total - x.paid > 0.005), s.balance, co) })}><Icon name="bell" /> Send reminder</button>}
           <Link className="btn" to={`/app/parties/${p.id}/statement`}>Statement</Link>
           {can(role, 'writeParty') && <button className="btn" onClick={() => setEdit(true)}>Edit</button>}
           {can(role, 'deleteParty') && <button className="btn danger" onClick={del}>Delete</button>}
@@ -82,6 +85,15 @@ export default function PartyDetail() {
             <tbody>{d.payments.map((x) => <tr key={x.id}><td>{fmtDate(x.date)}</td><td><Link to={`/app/d/${x.type}/${x.document_id}`}>{x.number}</Link></td><td>{x.mode}</td><td>{x.reference || '—'}</td><td className="right">{inr(x.amount)}</td></tr>)}</tbody></table>
         </div>
       )}
+      {rem && (
+        <Modal title={`Remind ${p.name}`} onClose={() => setRem(null)}>
+          <label className="f">WhatsApp number</label><input value={rem.phone} onChange={(e) => setRem({ ...rem, phone: e.target.value })} placeholder="10-digit mobile" />
+          <label className="f mt">Message (you can edit it)</label><textarea rows="7" value={rem.text} onChange={(e) => setRem({ ...rem, text: e.target.value })} />
+          <div className="row mt" style={{ justifyContent: 'flex-end' }}>
+            <button className="btn" onClick={() => setRem(null)}>Cancel</button>
+            <a className={'btn primary' + (rem.phone.replace(/\D/g, '').length < 10 ? ' disabled' : '')} style={{ background: '#16a34a', borderColor: '#16a34a' }} href={rem.phone.replace(/\D/g, '').length < 10 ? undefined : waLink(rem.phone, rem.text)} target="_blank" rel="noreferrer">Send on WhatsApp</a>
+          </div>
+        </Modal>)}
       {edit && <PartyForm type={p.type} party={p} onClose={() => setEdit(false)} onSaved={() => { setEdit(false); reload() }} />}
     </>
   )
