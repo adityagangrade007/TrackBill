@@ -15,6 +15,8 @@ export default function ShareModal({ d, cfg, onClose, reminder = false }) {
   const mail = `mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent(`${cfg.title} ${d.number} from ${co}`)}&body=${encodeURIComponent(text)}`
   const gmail = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(email)}&su=${encodeURIComponent(`${cfg.title} ${d.number} from ${co}`)}&body=${encodeURIComponent(text)}`
   const local = /^(localhost|127\.|192\.168\.|10\.)/.test(window.location.hostname)
+  const [copiedMsg, setCopiedMsg] = useState(false)
+  const copyMsg = async () => { await navigator.clipboard.writeText(text); setCopiedMsg(true); setTimeout(() => setCopiedMsg(false), 1500) }
   const copy = async () => { await navigator.clipboard.writeText(link); setCopied(true); setTimeout(() => setCopied(false), 1500) }
   const off = async () => { await api.del(`/documents/${d.id}/share`); onClose() }
   return (
@@ -29,6 +31,7 @@ export default function ShareModal({ d, cfg, onClose, reminder = false }) {
         <a className={'btn primary' + (!link ? ' disabled' : '')} style={{ background: '#16a34a', borderColor: '#16a34a' }} href={link ? wa : undefined} target="_blank" rel="noreferrer">{reminder ? 'Send reminder on WhatsApp' : 'Send on WhatsApp'}</a>
         <a className="btn primary" href={link ? gmail : undefined} target="_blank" rel="noreferrer">Email with Gmail</a>
       </div>
+      <p className="small muted" style={{ marginBottom: 6 }}>WhatsApp not opening? <button type="button" className="btn sm" disabled={!link} onClick={copyMsg}>{copiedMsg ? 'Copied' : 'Copy message'}</button> and paste it into WhatsApp yourself.</p>
       <p className="small muted" style={{ marginBottom: 0 }}>No Gmail? <a href={link ? mail : undefined}>Open in your default mail app</a> instead.</p>
       <div className="row mt between"><button className="btn sm danger" onClick={off}>Turn link off</button><button className="btn" onClick={onClose}>Done</button></div>
     </Modal>
