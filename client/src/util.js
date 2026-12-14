@@ -91,6 +91,7 @@ const CAN = {
   deleteParty: FULL,
   writeItem: [...FULL, 'staff'],
   deleteItem: FULL,
+  clearLog: ['owner'],
   importCsv: [...FULL, 'staff'],
   writeExpense: [...FULL, 'accountant'],
   scanDoc: [...FULL, 'staff', 'sales'],

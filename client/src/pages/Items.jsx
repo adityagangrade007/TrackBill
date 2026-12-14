@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
 import { api } from '../api'
 import Pager from '../components/Pager'
 import { usePage, usePaged, useDebounced } from '../useApi'
@@ -11,7 +12,7 @@ import { can, inr } from '../util'
 const PAGE = 25
 
 export default function Items() {
-  const role = useAuth().me?.user.role
+  const role = useAuth().me?.user.role, nav = useNavigate()
   const [q, setQ] = useState(''), [edit, setEdit] = useState(() => (new URLSearchParams(window.location.search).get('new') ? {} : null)), [importing, setImporting] = useState(false)
   const url = `/items?q=${encodeURIComponent(useDebounced(q))}`
   const [page, setPage] = usePage(url)
@@ -27,9 +28,9 @@ export default function Items() {
           <table><thead><tr><th>Item</th><th>HSN/SAC</th><th className="right">Sale price</th><th className="right">Purchase</th><th>GST</th><th className="right">Stock</th><th /></tr></thead>
             <tbody>{rows.map((i) => {
               const low = i.track_stock && i.stock <= i.min_stock
-              return (<tr key={i.id}><td><b>{i.name}</b><div className="small muted">{i.description}</div></td><td>{i.hsn || '—'}</td><td className="right">{inr(i.sale_price)}</td><td className="right">{inr(i.purchase_price)}</td><td>{i.gst_rate}%</td>
+              return (<tr key={i.id} className="clickrow" onClick={() => nav(`/app/items/${i.id}`)}><td><Link to={`/app/items/${i.id}`} className="plainlink" onClick={(e) => e.stopPropagation()}><b>{i.name}</b></Link><div className="small muted">{i.description}</div></td><td>{i.hsn || '—'}</td><td className="right">{inr(i.sale_price)}</td><td className="right">{inr(i.purchase_price)}</td><td>{i.gst_rate}%</td>
                 <td className="right">{i.track_stock ? <span className={'badge ' + (low ? 'unpaid' : 'paid')}>{i.stock} {i.unit}</span> : <span className="muted small">Service</span>}</td>
-                <td className="right nowrap">{can(role, 'writeItem') && <button className="btn sm" onClick={() => setEdit(i)}>Edit</button>} {can(role, 'deleteItem') && <button className="btn sm danger" onClick={() => del(i)}>Delete</button>}</td></tr>)
+                <td className="right nowrap" onClick={(e) => e.stopPropagation()}>{can(role, 'writeItem') && <button className="btn sm" onClick={() => setEdit(i)}>Edit</button>} {can(role, 'deleteItem') && <button className="btn sm danger" onClick={() => del(i)}>Delete</button>}</td></tr>)
             })}</tbody></table>)}
         <Pager page={page} size={PAGE} total={total} onPage={setPage} loading={loading} />
       </div>

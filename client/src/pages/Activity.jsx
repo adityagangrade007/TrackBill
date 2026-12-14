@@ -1,13 +1,17 @@
 import { useState } from 'react'
+import { api } from '../api'
+import Icon from '../components/Icon'
+import Modal from '../components/Modal'
+import { useAuth } from '../auth'
 import { Link } from 'react-router-dom'
 import { useApi, useDebounced, usePage, usePaged } from '../useApi'
 import DateRange from '../components/DateRange'
 import Pager from '../components/Pager'
 import { makeRange } from '../dateRange'
-import { DOCS } from '../util'
+import { DOCS, can } from '../util'
 
 const PAGE = 25
-const OTHER = { customer: 'Customer', vendor: 'Vendor', item: 'Item', expense: 'Expense', settings: 'Settings', team: 'Team member', account: 'Account' }
+const OTHER = { customer: 'Customer', vendor: 'Vendor', item: 'Item', expense: 'Expense', settings: 'Settings', activity: 'Activity log', recurring: 'Recurring invoice', team: 'Team member', account: 'Account' }
 const ACTIONS = {
   create: ['Created', 'paid'], update: ['Edited', 'partial'], delete: ['Deleted', 'unpaid'], payment: ['Payment added', 'paid'], payment_removed: ['Payment removed', 'unpaid'],
   status: ['Status changed', ''], convert: ['Converted', 'converted'], share: ['Link shared', ''], unshare: ['Link turned off', ''],
@@ -25,10 +29,16 @@ export default function Activity() {
   const from = rng.from ? new Date(rng.from + 'T00:00:00').toISOString() : '', to = rng.to ? new Date(rng.to + 'T23:59:59.999').toISOString() : ''
   const url = `/activity?q=${encodeURIComponent(dq)}${entity ? `&entity=${entity}` : ''}${actor ? `&actor=${actor}` : ''}${action ? `&action=${action}` : ''}${from ? `&from=${encodeURIComponent(from)}` : ''}${to ? `&to=${encodeURIComponent(to)}` : ''}`
   const [page, setPage] = usePage(url)
-  const { data: rows, total, error, loading } = usePaged(url, page, PAGE)
+  const { data: rows, total, error, loading, reload } = usePaged(url, page, PAGE)
+  const role = useAuth().me?.user.role
+  const [clearing, setClearing] = useState(false), [busy, setBusy] = useState(false), [clearErr, setClearErr] = useState('')
+  const clearAll = async () => {
+    setBusy(true); setClearErr('')
+    try { await api.del('/activity'); setClearing(false); setPage(1); reload() } catch (e) { setClearErr(e.message) } finally { setBusy(false) }
+  }
   return (
     <>
-      <div className="pagehead"><h1>Activity log</h1><DateRange value={rng} onChange={setRng} /></div>
+      <div className="pagehead"><h1>Activity log</h1><div className="row wrap"><DateRange value={rng} onChange={setRng} />{can(role, 'clearLog') && <button className="btn danger" onClick={() => { setClearErr(''); setClearing(true) }}><Icon name="trash" /> Delete all logs</button>}</div></div>
       <p className="muted small" style={{ marginTop: -6 }}>Every create, edit and delete made in your business, with who did it. Only owners and admins can see this page.</p>
       <div className="row wrap mb" style={{ gap: 8 }}>
         <input placeholder="Search number, name or details…" value={q} onChange={(e) => setQ(e.target.value)} style={{ width: 260 }} />
@@ -62,6 +72,15 @@ export default function Activity() {
             })}</tbody></table>)}
         <Pager page={page} size={PAGE} total={total} onPage={setPage} loading={loading} />
       </div>
+      {clearing && (
+        <Modal title="Delete all activity logs?" onClose={() => setClearing(false)} closable={!busy}>
+          <p className="muted" style={{ marginTop: 0 }}>This permanently removes every entry in the log. Your invoices, customers and other data are not touched. One line will remain, noting that the log was cleared and by whom.</p>
+          {clearErr && <div className="alert err">{clearErr}</div>}
+          <div className="row mt" style={{ justifyContent: 'flex-end' }}>
+            <button className="btn" onClick={() => setClearing(false)} disabled={busy}>Cancel</button>
+            <button className="btn danger" onClick={clearAll} disabled={busy}>{busy ? 'Deleting…' : 'Yes, delete all'}</button>
+          </div>
+        </Modal>)}
     </>
   )
 }

@@ -660,3 +660,42 @@ test('import: limits, bad input, permissions and tenant separation', async () =>
   assert.equal((await call('POST', '/import/customers', { token: await mk('accountant'), body: { rows: [{ name: 'By acct' }] } })).status, 403);
   assert.equal((await call('POST', '/import/customers', { body: { rows: [{ name: 'anon' }] } })).status, 401);
 });
+
+test('activity log: only the owner can delete it, and a note of the clearing stays', async () => {
+  const c = await setup();
+  await inv(c);
+  const admin = await call('POST', '/users', { token: c.token, body: { name: 'Ann Admin', email: `a${Date.now()}@t.in`, password: 'secret123', role: 'admin' } });
+  const at = (await call('POST', '/auth/login', { body: { email: admin.body.email, password: 'secret123' } })).body.token;
+  assert.equal((await call('DELETE', '/activity', { token: at })).status, 403);
+  await new Promise((r) => setTimeout(r, 100));
+  const before = (await call('GET', '/activity', { token: c.token })).body.length;
+  assert.ok(before > 0);
+  const r = await call('DELETE', '/activity', { token: c.token });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.deleted, before);
+  await new Promise((r2) => setTimeout(r2, 100));
+  const after = (await call('GET', '/activity', { token: c.token })).body;
+  assert.equal(after.length, 1);
+  assert.match(after[0].detail, new RegExp(`Cleared ${before} entries`));
+  // other businesses' logs are untouched
+  const other = await setup();
+  await inv(other);
+  await call('DELETE', '/activity', { token: c.token });
+  await new Promise((r2) => setTimeout(r2, 100));
+  assert.ok((await call('GET', '/activity', { token: other.token })).body.length > 0);
+});
+
+test('item overview: stock, sold/bought totals and the documents it appears on', async () => {
+  const c = await setup();
+  await inv(c, 3);
+  const res = await call('GET', `/items/${c.item.id}/overview`, { token: c.token });
+  assert.equal(res.status, 200);
+  assert.equal(res.body.item.id, c.item.id);
+  assert.equal(res.body.stats.sold_qty, 3);
+  assert.equal(res.body.stats.sold_value, 300);
+  assert.equal(res.body.lines.length, 1);
+  assert.equal(res.body.lines[0].type, 'invoice');
+  assert.equal((await call('GET', '/items/999999/overview', { token: c.token })).status, 404);
+  const o = await setup();
+  assert.equal((await call('GET', `/items/${c.item.id}/overview`, { token: o.token })).status, 404);
+});

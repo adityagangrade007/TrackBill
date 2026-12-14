@@ -21,6 +21,7 @@ const Reports = lazy(() => import('./pages/Reports'))
 const PublicDoc = lazy(() => import('./pages/PublicDoc'))
 const Admin = lazy(() => import('./pages/Admin'))
 const PartyDetail = lazy(() => import('./pages/PartyDetail'))
+const ItemDetail = lazy(() => import('./pages/ItemDetail'))
 const Recurring = lazy(() => import('./pages/Recurring'))
 const Activity = lazy(() => import('./pages/Activity'))
 const Settings = lazy(() => import('./pages/Settings'))
@@ -80,6 +81,7 @@ export default function App() {
           <Route path="customers" element={biz(<Parties type="customer" />)} />
           <Route path="vendors" element={nonSales(<Parties type="vendor" />)} />
           <Route path="parties/:id" element={biz(<PartyDetail />)} />
+          <Route path="items/:id" element={biz(<ItemDetail />)} />
           <Route path="parties/:id/statement" element={biz(<Statement />)} />
           <Route path="items" element={biz(<Items />)} />
           <Route path="d/:type" element={salesDoc(<DocList />)} />

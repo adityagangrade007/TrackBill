@@ -121,7 +121,7 @@ const ROLES = ['admin', 'accountant', 'staff', 'sales'];
 const SALES_DOCS = ['invoice', 'quotation', 'proforma', 'challan', 'credit_note'];
 const SALES_PATHS = [
   /^\/(me|account|account\/password)$/,
-  /^\/parties(\/\d+(\/(statement|overview))?)?$/, /^\/items$/, /^\/items\/\d+$/, /^\/documents$/,
+  /^\/parties(\/\d+(\/(statement|overview))?)?$/, /^\/items$/, /^\/items\/\d+(\/overview)?$/, /^\/documents$/,
   /^\/documents\/\d+(\/(duplicate|convert|share|status))?$/,
   /^\/scan(\/status)?$/,
 ];
@@ -191,6 +191,19 @@ app.get('/api/activity', wrap(async (req, res) => {
   const rows = await db.prepare(`SELECT * FROM activity_log WHERE ${where} ORDER BY id DESC LIMIT ? OFFSET ?`).all(...args, limit, offset);
   res.set('X-Total-Count', String((await db.prepare(`SELECT COUNT(*) c FROM activity_log WHERE ${where}`).get(...args)).c));
   return rows;
+}));
+// Only the owner can wipe the log (admins can read it). A single row stays behind recording who cleared it and how many entries went.
+app.delete('/api/activity', wrap(async (req) => {
+  if (req.role !== 'owner') throw bad('Only the business owner can delete the activity log', 403);
+  const n = (await db.prepare('SELECT COUNT(*) c FROM activity_log WHERE user_id=?').get(req.uid)).c;
+  if (!n) return { deleted: 0 };
+  return await tx(async () => {
+    await db.prepare('DELETE FROM activity_log WHERE user_id=?').run(req.uid);
+    const u = await getUser(req.userId);
+    await db.prepare('INSERT INTO activity_log(user_id,actor_id,actor_name,actor_role,action,entity,entity_id,label,detail,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)')
+      .run(req.uid, req.userId, u?.name || '', req.role, 'delete', 'activity', null, 'Activity log', `Cleared ${n} entries`, new Date().toISOString());
+    return { deleted: n };
+  });
 }));
 app.get('/api/activity/people', wrap(async (req) => await db.prepare('SELECT DISTINCT actor_id id, actor_name name FROM activity_log WHERE user_id=? ORDER BY actor_name').all(req.uid)));
 
@@ -536,6 +549,23 @@ app.get('/api/items', wrap(async (req, res) => {
   const rows = await db.prepare('SELECT * FROM items WHERE user_id=? AND (name LIKE ? OR hsn LIKE ?) ORDER BY name' + paging.sql).all(req.uid, q, q, ...paging.args);
   await setTotal(res, paging, () => db.prepare('SELECT COUNT(*) c FROM items WHERE user_id=? AND (name LIKE ? OR hsn LIKE ?)').get(req.uid, q, q));
   return rows;
+}));
+// Everything about one item: price/stock, how much was sold and bought, and the documents it appears on.
+app.get('/api/items/:id/overview', wrap(async (req) => {
+  const item = await db.prepare('SELECT * FROM items WHERE id=? AND user_id=?').get(req.params.id, req.uid);
+  if (!item) throw bad('Item not found', 404);
+  const types = Object.keys(DOC_TYPES).filter((t) => req.role !== 'sales' || SALES_DOCS.includes(t));
+  const marks = types.map(() => '?').join(',');
+  const lines = await db.prepare(`SELECT di.id line_id, d.id, d.type, d.number, d.date, d.party_name, di.qty, di.unit, di.rate, di.total
+    FROM document_items di JOIN documents d ON d.id=di.document_id WHERE d.user_id=? AND di.item_id=? AND d.type IN (${marks}) ORDER BY d.date DESC, d.id DESC LIMIT 200`).all(req.uid, item.id, ...types);
+  const agg = await db.prepare(`SELECT d.type, COUNT(DISTINCT d.id) docs, COALESCE(SUM(di.qty),0) qty, COALESCE(SUM(di.taxable),0) taxable
+    FROM document_items di JOIN documents d ON d.id=di.document_id WHERE d.user_id=? AND di.item_id=? AND d.type IN (${marks}) GROUP BY d.type`).all(req.uid, item.id, ...types);
+  const by = Object.fromEntries(agg.map((a) => [a.type, a]));
+  const g = (t, k) => by[t]?.[k] || 0;
+  const stats = { sold_qty: r2(g('invoice', 'qty') - g('credit_note', 'qty')), sold_value: r2(g('invoice', 'taxable') - g('credit_note', 'taxable')) };
+  if (req.role !== 'sales') Object.assign(stats, { bought_qty: r2(g('purchase_bill', 'qty') - g('debit_note', 'qty')), bought_value: r2(g('purchase_bill', 'taxable') - g('debit_note', 'taxable')) });
+  stats.documents = agg.reduce((s, a) => s + a.docs, 0);
+  return { item, stats, lines };
 }));
 app.post('/api/items', wrap(async (req) => {
   const b = req.body;

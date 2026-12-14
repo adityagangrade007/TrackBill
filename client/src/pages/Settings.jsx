@@ -4,9 +4,89 @@ import { useAuth } from '../auth'
 import PasswordInput from '../components/PasswordInput'
 import Team from './Team'
 import Icon from '../components/Icon'
+import { THEMES, getAccent, getTheme, saveTheme } from '../theme'
 import { DEFAULT_PREFIX, DOCS, STATES, fiscalYear, validGstin } from '../util'
 
 const SCHEMES = { gst: 'GST registered', composition: 'Composition scheme', nongst: 'Non-GST' }
+
+// Shrinks an uploaded picture so the logo stays small in the database and sharp enough on paper.
+function fitLogo(file) {
+  return new Promise((resolve, reject) => {
+    if (!/^image\/(png|jpe?g|svg\+xml|webp)$/.test(file.type)) return reject(new Error('Use a PNG, JPG, WebP or SVG image'))
+    if (file.size > 3_000_000) return reject(new Error('Image is too large (max 3 MB)'))
+    const r = new FileReader()
+    r.onerror = () => reject(new Error('Could not read that file'))
+    r.onload = () => {
+      if (file.type === 'image/svg+xml') return file.size > 400000 ? reject(new Error('SVG must be under 400 KB')) : resolve(r.result)
+      const img = new Image()
+      img.onerror = () => reject(new Error('That file is not a valid image'))
+      img.onload = () => {
+        const k = Math.min(1, 400 / Math.max(img.width, img.height)), c = document.createElement('canvas')
+        c.width = Math.max(1, Math.round(img.width * k)); c.height = Math.max(1, Math.round(img.height * k))
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height)
+        resolve(c.toDataURL('image/png'))
+      }
+      img.src = r.result
+    }
+    r.readAsDataURL(file)
+  })
+}
+
+function Appearance() {
+  const { me, refresh } = useAuth()
+  const manages = me.user.role === 'owner' || me.user.role === 'admin'
+  const [theme, setTheme] = useState(getTheme), [accent, setAccent] = useState(getAccent)
+  const [msg, setMsg] = useState(''), [err, setErr] = useState(''), [busy, setBusy] = useState(false)
+  const pick = (t) => { setTheme(t); saveTheme(t, accent) }
+  const pickAccent = (a) => { setAccent(a); saveTheme(theme, a) }
+  const saveLogo = async (logo) => {
+    setMsg(''); setErr(''); setBusy(true)
+    try { await api.put('/company', { ...me.company, logo }); await refresh(); setMsg(logo ? 'Logo updated. It now shows in the menu and on your invoices.' : 'Logo removed.') } catch (x) { setErr(x.message) } finally { setBusy(false) }
+  }
+  const upload = async (e) => {
+    const file = e.target.files[0]; e.target.value = ''
+    if (!file) return
+    try { await saveLogo(await fitLogo(file)) } catch (x) { setErr(x.message); setMsg('') }
+  }
+  return (
+    <div className="grid" style={{ maxWidth: 900 }}>
+      {msg && <div className="alert ok">{msg}</div>}{err && <div className="alert err">{err}</div>}
+      <div className="card">
+        <h3>Theme</h3>
+        <p className="muted small" style={{ marginTop: -6 }}>Pick the look you like. It is saved on this device, so each person on your team can choose their own. Invoices and printouts always stay black on white.</p>
+        <div className="themes">
+          {THEMES.map((t) => (
+            <button type="button" key={t.id} className={'theme-card' + (theme === t.id ? ' on' : '')} onClick={() => pick(t.id)} aria-pressed={theme === t.id}>
+              <div className="prev" style={{ background: t.bg }}><i style={{ background: t.side }} /><b><span style={{ background: t.brand, width: '60%' }} /><span style={{ background: t.id === 'dark' ? '#26334a' : '#d9dee7' }} /><span style={{ background: t.id === 'dark' ? '#26334a' : '#d9dee7', width: '75%' }} /></b></div>
+              <b>{t.name}</b><div className="small muted">{t.note}</div>
+              {theme === t.id && <span className="tick"><Icon name="check" size={13} /></span>}
+            </button>
+          ))}
+        </div>
+        <div className="row wrap mt" style={{ gap: 12 }}>
+          <div><label className="f">Custom accent colour</label><div className="row"><input type="color" aria-label="Accent colour" value={accent || THEMES.find((t) => t.id === theme).brand} onChange={(e) => pickAccent(e.target.value)} />
+            {accent && <button type="button" className="btn sm" onClick={() => pickAccent('')}>Reset to theme colour</button>}</div></div>
+          <div className="small muted" style={{ maxWidth: 420, alignSelf: 'end' }}>Optional. Changes the buttons, links and highlights while keeping the rest of the theme.</div>
+        </div>
+      </div>
+      <div className="card">
+        <h3>Your logo</h3>
+        <div className="logo-box">
+          <div className="lg">{me.company.logo ? <img src={me.company.logo} alt="Your logo" /> : <span className="muted small">No logo yet</span>}</div>
+          {manages ? (
+            <div>
+              <div className="row wrap">
+                <label className={'btn' + (busy ? ' disabled' : '')} style={{ cursor: 'pointer' }}><Icon name="upload" /> {me.company.logo ? 'Change logo' : 'Upload logo'}<input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" hidden onChange={upload} disabled={busy} /></label>
+                {me.company.logo && <button type="button" className="btn danger" disabled={busy} onClick={() => saveLogo('')}>Remove</button>}
+              </div>
+              <div className="small muted mt" style={{ marginBottom: 0 }}>PNG, JPG, WebP or SVG. A square or wide logo on a plain background works best. It replaces the TrackBill mark in the menu and appears on your invoices.</div>
+            </div>
+          ) : <div className="small muted">Only the owner or an admin can change the logo.</div>}
+        </div>
+      </div>
+    </div>
+  )
+}
 
 function Company() {
   const { me, refresh } = useAuth()
@@ -130,13 +210,13 @@ export default function Settings() {
   const role = me.user.role
   const manages = role === 'owner' || role === 'admin'
   // the platform super admin issues no invoices, so numbering & terms does not apply to them
-  const tabs = [['company', 'Business profile', manages], ['documents', 'Numbering & terms', manages && !me.user.superadmin], ['team', 'Team & roles', manages], ['account', 'Account', true]].filter((t) => t[2])
+  const tabs = [['company', 'Business profile', manages], ['documents', 'Numbering & terms', manages && !me.user.superadmin], ['team', 'Team & roles', manages], ['appearance', 'Appearance', true], ['account', 'Account', true]].filter((t) => t[2])
   const [tab, setTab] = useState(tabs[0][0])
   return (
     <>
       <div className="pagehead"><h1>Settings</h1></div>
       <div className="row mb">{tabs.map(([k, l]) => <button key={k} className={'btn sm ' + (tab === k ? 'primary' : '')} onClick={() => setTab(k)}>{l}</button>)}</div>
-      {tab === 'company' ? <Company /> : tab === 'team' ? <Team /> : tab === 'documents' ? <Documents /> : <Account />}
+      {tab === 'company' ? <Company /> : tab === 'team' ? <Team /> : tab === 'documents' ? <Documents /> : tab === 'appearance' ? <Appearance /> : <Account />}
     </>
   )
 }

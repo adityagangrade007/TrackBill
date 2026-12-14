@@ -9,6 +9,7 @@ import QuickCreate from './QuickCreate'
 import UserMenu from './UserMenu'
 import Icon from './Icon'
 import { DOCS, DOC_ICON, can } from '../util'
+import { applyTheme, clearTheme } from '../theme'
 
 const Item = ({ to, children, end }) => <NavLink to={to} end={end}>{children}</NavLink>
 
@@ -17,6 +18,7 @@ export default function Layout() {
   const [open, setOpen] = useState(false)
   const loc = useLocation()
   useEffect(() => { prefetchScreens() }, [])
+  useEffect(() => { applyTheme(); return clearTheme }, []) // the chosen theme only applies inside the app, not on the landing and login pages
   useEffect(() => { // Esc closes the drawer
     if (!open) return
     const h = (e) => e.key === 'Escape' && setOpen(false)
@@ -31,7 +33,7 @@ export default function Layout() {
       {open && <div className="sidebg noprint" aria-hidden="true" />}
       <aside className={'side' + (open ? ' open' : '')}>
         <button type="button" className="side-x" aria-label="Close menu" onClick={(e) => { e.stopPropagation(); setOpen(false) }}><Icon name="x" size={18} /></button>
-        <Link to={role === 'sales' ? '/app/customers' : '/app'} className="logo" title="Go to dashboard"><Logo /> TrackBill</Link>
+        <Link to={role === 'sales' ? '/app/customers' : '/app'} className="logo" title="Go to dashboard">{me.company.logo ? <><img className="biz" src={me.company.logo} alt="" /><span className="nm">{me.company.name || 'TrackBill'}</span></> : <><Logo /> TrackBill</>}</Link>
         {me.user.superadmin ? (
           <>
             <h6>Platform</h6>
