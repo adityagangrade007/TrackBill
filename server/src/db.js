@@ -115,6 +115,13 @@ CREATE TABLE IF NOT EXISTS activity_log (
   action TEXT NOT NULL, entity TEXT DEFAULT '', entity_id INTEGER, label TEXT DEFAULT '', detail TEXT DEFAULT '', created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_activity_user ON activity_log(user_id, id);
+CREATE TABLE IF NOT EXISTS recurring (
+  id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, name TEXT NOT NULL, type TEXT NOT NULL DEFAULT 'invoice', party_id INTEGER,
+  template TEXT NOT NULL, amount REAL DEFAULT 0, frequency TEXT NOT NULL, anchor_day INTEGER, next_date TEXT NOT NULL, end_date TEXT,
+  due_days INTEGER, active INTEGER DEFAULT 1, last_run TEXT, run_count INTEGER DEFAULT 0, last_doc_id INTEGER, last_error TEXT,
+  created_by INTEGER, created_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_recurring_due ON recurring(active, next_date);
 `;
 
 // Columns added after the first release. Each is attempted once; "duplicate column" means it already exists.

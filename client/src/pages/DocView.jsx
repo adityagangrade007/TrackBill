@@ -4,6 +4,7 @@ import { api } from '../api'
 import Modal from '../components/Modal'
 import Icon from '../components/Icon'
 import Paper from '../components/Paper'
+import RecurringModal from '../components/RecurringModal'
 import ShareModal from '../components/ShareModal'
 import { useAuth } from '../auth'
 import { usePaged, useDebounced } from '../useApi'
@@ -36,7 +37,7 @@ export default function DocView() {
   const cfg = DOCS[type]
   const nav = useNavigate()
   const role = useAuth().me?.user.role
-  const [d, setD] = useState(null), [err, setErr] = useState(''), [msg, setMsg] = useState(''), [pay, setPay] = useState(null), [share, setShare] = useState(false), [remind, setRemind] = useState(false)
+  const [d, setD] = useState(null), [err, setErr] = useState(''), [msg, setMsg] = useState(''), [pay, setPay] = useState(null), [share, setShare] = useState(false), [remind, setRemind] = useState(false), [repeat, setRepeat] = useState(false)
   const load = useCallback(() => api.get(`/documents/${id}`).then(setD).catch((e) => setErr(e.message)), [id])
   useEffect(() => { load() }, [load])
   if (err && !d) return <div className="alert err">{err}</div>
@@ -64,6 +65,7 @@ export default function DocView() {
           {cfg.convert && d.status !== 'converted' && can(role, 'writeDoc') && <button className="btn primary" onClick={convert}>{cfg.convert}</button>}
           {einv && can(role, 'eInvoice') && <button className="btn" onClick={() => run(() => api.post(`/documents/${id}/einvoice`), 'E-invoice IRN generated (demo mode).')}>{d.irn ? <><Icon name="check" /> IRN generated</> : <><Icon name="filecheck" /> Generate e-invoice</>}</button>}
           {einv && can(role, 'eInvoice') && <button className="btn" onClick={() => run(() => api.post(`/documents/${id}/eway`), 'E-way bill generated (demo mode).')}>{d.eway_no ? <><Icon name="check" /> E-way generated</> : <><Icon name="truck" /> E-way bill</>}</button>}
+          {einv && can(role, 'manageRecurring') && <button className="btn" onClick={() => setRepeat(true)}><Icon name="repeat" /> Repeat</button>}
           {can(role, 'writeDoc') && <button className="btn" onClick={duplicate}><Icon name="copy" /> Duplicate</button>}
           {d.status !== 'converted' && can(role, 'writeDoc') && <Link className="btn" to={`/app/d/${type}/${id}/edit`}>Edit</Link>}
           {can(role, 'deleteDoc') && <button className="btn danger" onClick={del}>Delete</button>}
@@ -88,6 +90,7 @@ export default function DocView() {
         </div>)}
 
       {share && <ShareModal d={d} cfg={cfg} onClose={() => setShare(false)} />}
+      {repeat && <RecurringModal d={d} onClose={() => setRepeat(false)} onDone={() => { setRepeat(false); nav('/app/recurring') }} />}
       {remind && <ShareModal reminder d={d} cfg={cfg} onClose={() => setRemind(false)} />}
 
       {pay && (

@@ -4,6 +4,10 @@ import fs from 'node:fs';
 const envFile = new URL('../.env', import.meta.url);
 if (fs.existsSync(envFile)) process.loadEnvFile(envFile);
 
-const { default: app } = await import('./app.js');
+const { default: app, runDueRecurring } = await import('./app.js');
 const port = process.env.PORT || 4000;
 app.listen(port, () => console.log(`TrackBill API running on http://localhost:${port}`));
+// Create any recurring invoices that are due, now and then every 30 minutes (also triggered lazily by requests, see app.js).
+const tick = () => runDueRecurring().catch((e) => console.error('recurring run failed:', e.message));
+tick();
+setInterval(tick, 30 * 60 * 1000).unref();

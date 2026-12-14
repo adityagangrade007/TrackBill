@@ -10,6 +10,8 @@ import { fileURLToPath } from 'node:url';
 import { db, dbKind, tx } from './db.js';
 import { DOC_IMPORT_MAX_DOCS, IMPORT_MAX, checkItem, checkParty, groupDocuments } from './importer.js';
 import { SCAN_MAX_BYTES, SCAN_TYPES, scanEnabled, scanFile } from './scan.js';
+import { FREQUENCIES, addDays, nextDate, runRecurring } from './recurring.js';
+import { buildGstr1, buildGstr3b, GSTIN_RE } from './gstr.js';
 import { auditMiddleware, listActivity } from './audit.js';
 import { DOC_TYPES, computeTotals, fiscalYear, r2 } from './gst.js';
 
@@ -146,7 +148,7 @@ async function salesAllowed(req) {
 // Permission rules per role. Returns true when the request is allowed.
 function allowed(role, method, path) {
   if (role === 'owner' || role === 'admin') return true;
-  if (path.startsWith('/activity')) return false;
+  if (path.startsWith('/activity') || path.startsWith('/recurring') || path === '/export/backup') return false;
   const write = method !== 'GET';
   if (path.startsWith('/users') || path.startsWith('/company') && write) return false;
   if (role === 'accountant') return !write || /^\/documents\/\d+\/payments$/.test(path) || path.startsWith('/payments/') || path.startsWith('/expenses');
@@ -155,11 +157,21 @@ function allowed(role, method, path) {
   if (method === 'DELETE') return false;
   return true;
 }
+// Recurring invoices are created by a timer and, because free hosting sleeps when idle, also lazily here (at most every 5 minutes).
+let lastKick = 0;
+function kickRecurring() {
+  if (Date.now() - lastKick < 5 * 60 * 1000) return;
+  lastKick = Date.now();
+  runDueRecurring().catch((e) => console.error('recurring run failed:', e.message));
+}
+export const runDueRecurring = (uid = null) => runRecurring({ saveDoc, today: () => localToday(), uid });
+const localToday = () => { const d = new Date(Date.now() + 5.5 * 3600e3); return d.toISOString().slice(0, 10); }; // India time, so "today" matches the user's calendar
 const auth = async (req, res, next) => {
   try {
     const t = (req.headers.authorization || '').replace('Bearer ', '');
     const u = await getUser(jwt.verify(t, SECRET).id);
     if (!u) throw new Error();
+    kickRecurring();
     req.userId = u.id; req.role = u.owner_id ? u.role : 'owner'; req.uid = u.owner_id || u.id; req.superadmin = !!u.is_superadmin; req.suspended = !!u.disabled;
   } catch { return res.status(401).json({ error: 'Please log in' }); }
   if (req.suspended) return res.status(403).json({ error: 'This account is suspended. Please contact support.' });
@@ -729,6 +741,48 @@ app.post('/api/documents/:id/eway', wrap(async (req) => {
   return await loadDoc(req.uid, d.id);
 }));
 
+// ---------- recurring invoices (owner / admin) ----------
+const validDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || '')) && !Number.isNaN(Date.parse(s));
+app.get('/api/recurring', wrap(async (req) => await db.prepare(`SELECT r.*, d.number last_number FROM recurring r LEFT JOIN documents d ON d.id=r.last_doc_id WHERE r.user_id=? ORDER BY r.active DESC, r.next_date`).all(req.uid)));
+app.post('/api/recurring', wrap(async (req) => {
+  const b = req.body, d = await loadDoc(req.uid, b.source_id);
+  if (d.type !== 'invoice') throw bad('Only tax invoices can repeat');
+  if (!FREQUENCIES[b.frequency]) throw bad('Choose how often it repeats');
+  const first = b.next_date || nextDate(d.date, b.frequency);
+  if (!validDate(first)) throw bad('Enter a valid start date');
+  if (b.end_date && (!validDate(b.end_date) || b.end_date < first)) throw bad('End date must be on or after the first invoice date');
+  if ((await db.prepare('SELECT COUNT(*) c FROM recurring WHERE user_id=?').get(req.uid)).c >= 100) throw bad('You have reached the limit of 100 recurring schedules');
+  const gap = d.due_date ? Math.max(0, Math.round((Date.parse(d.due_date) - Date.parse(d.date)) / 864e5)) : null;
+  const due = b.due_days === '' || b.due_days == null ? gap : Number(b.due_days);
+  if (due != null && (!Number.isInteger(due) || due < 0 || due > 365)) throw bad('Due days must be between 0 and 365');
+  const template = { place_of_supply: d.place_of_supply, notes: d.notes, terms: d.terms, items: d.items.map((l) => ({ item_id: l.item_id, name: l.name, hsn: l.hsn, unit: l.unit, qty: l.qty, rate: l.rate, discount_pct: l.discount_pct, gst_rate: l.gst_rate })) };
+  const r = await db.prepare('INSERT INTO recurring(user_id,name,type,party_id,template,amount,frequency,anchor_day,next_date,end_date,due_days,created_by) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)')
+    .run(req.uid, String(b.name || '').trim().slice(0, 80) || d.party_name || 'Walk-in', 'invoice', d.party_id, JSON.stringify(template), d.total, b.frequency, Number(first.slice(8, 10)), first, b.end_date || null, due, req.userId);
+  return await db.prepare('SELECT * FROM recurring WHERE id=?').get(r.lastInsertRowid);
+}));
+app.post('/api/recurring/run', wrap(async (req) => ({ created: await runDueRecurring(req.uid) })));
+app.patch('/api/recurring/:id', wrap(async (req) => {
+  const r = await db.prepare('SELECT * FROM recurring WHERE id=? AND user_id=?').get(req.params.id, req.uid);
+  if (!r) throw bad('Not found', 404);
+  const b = req.body, v = { ...r };
+  if ('name' in b) v.name = String(b.name).trim().slice(0, 80) || r.name;
+  if ('frequency' in b) { if (!FREQUENCIES[b.frequency]) throw bad('Choose how often it repeats'); v.frequency = b.frequency; }
+  if ('next_date' in b) { if (!validDate(b.next_date)) throw bad('Enter a valid date'); v.next_date = b.next_date; v.anchor_day = Number(b.next_date.slice(8, 10)); }
+  if ('end_date' in b) { if (b.end_date && !validDate(b.end_date)) throw bad('Enter a valid end date'); v.end_date = b.end_date || null; }
+  if ('active' in b) v.active = b.active ? 1 : 0;
+  // resuming never back-fills: a schedule that fell behind restarts from today
+  if (v.active && !r.active && v.next_date < localToday()) { v.next_date = localToday(); v.anchor_day = Number(v.next_date.slice(8, 10)); }
+  if (v.end_date && v.end_date < v.next_date && v.active) throw bad('End date must be on or after the next invoice date');
+  await db.prepare('UPDATE recurring SET name=?,frequency=?,next_date=?,anchor_day=?,end_date=?,active=?,last_error=? WHERE id=?')
+    .run(v.name, v.frequency, v.next_date, v.anchor_day, v.end_date, v.active, v.active ? null : r.last_error, r.id);
+  return await db.prepare('SELECT * FROM recurring WHERE id=?').get(r.id);
+}));
+app.delete('/api/recurring/:id', wrap(async (req) => {
+  const r = await db.prepare('DELETE FROM recurring WHERE id=? AND user_id=?').run(req.params.id, req.uid);
+  if (!r.changes) throw bad('Not found', 404);
+  return { ok: true };
+}));
+
 // ---------- payments ----------
 app.post('/api/documents/:id/payments', wrap(async (req) => {
   const d = await loadDoc(req.uid, req.params.id);
@@ -827,6 +881,29 @@ app.get('/api/reports/dashboard', wrap(async (req) => {
   };
 }));
 
+// Monthly returns. month=YYYY-MM. Only for regular GST-registered businesses with a valid GSTIN.
+async function returnDocs(req, types) {
+  const month = String(req.query.month || '');
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw bad('Choose a month');
+  const co = await company(req.uid);
+  if (co.gst_scheme === 'composition' || co.gst_scheme === 'nongst') throw bad('GSTR returns apply to regular GST-registered businesses only. Change your GST scheme in Settings if that is wrong.');
+  if (!GSTIN_RE.test(String(co.gstin || '').toUpperCase())) throw bad('Add your valid 15-character GSTIN in Settings first');
+  co.gstin = co.gstin.toUpperCase();
+  const last = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate();
+  const marks = types.map(() => '?').join(',');
+  const docs = await db.prepare(`SELECT * FROM documents WHERE user_id=? AND type IN (${marks}) AND date BETWEEN ? AND ? ORDER BY date, id`).all(req.uid, ...types, `${month}-01`, `${month}-${String(last).padStart(2, '0')}`);
+  for (const d of docs) d.items = await db.prepare('SELECT name,hsn,unit,qty,gst_rate,taxable,tax,total FROM document_items WHERE document_id=? ORDER BY id').all(d.id);
+  return { co, month, docs };
+}
+app.get('/api/reports/gstr1', wrap(async (req) => {
+  const { co, month, docs } = await returnDocs(req, ['invoice', 'credit_note']);
+  return buildGstr1(co, docs, month);
+}));
+app.get('/api/reports/gstr3b', wrap(async (req) => {
+  const { co, month, docs } = await returnDocs(req, ['invoice', 'credit_note', 'purchase_bill', 'debit_note']);
+  return buildGstr3b(co, docs.filter((d) => DOC_TYPES[d.type].side === 'sales'), docs.filter((d) => DOC_TYPES[d.type].side === 'purchase'), month);
+}));
+
 app.get('/api/reports/gst', wrap(async (req) => {
   const { from, to } = range(req), uid = req.uid;
   const agg = async (type) => await db.prepare(`SELECT COALESCE(SUM(taxable),0) taxable, COALESCE(SUM(cgst),0) cgst, COALESCE(SUM(sgst),0) sgst, COALESCE(SUM(igst),0) igst, COALESCE(SUM(total),0) total, COUNT(*) count FROM documents WHERE user_id=? AND type=? AND date BETWEEN ? AND ?`).get(uid, type, from, to);
@@ -870,7 +947,31 @@ const EXPORTS = {
   invoices: ['SELECT number,date,due_date,party_name,party_gstin,place_of_supply,taxable,cgst,sgst,igst,round_off,total,paid,status FROM documents WHERE user_id=? AND type=\'invoice\' ORDER BY date,id'],
   purchase_bills: ['SELECT number,date,due_date,party_name,party_gstin,place_of_supply,taxable,cgst,sgst,igst,round_off,total,paid,status FROM documents WHERE user_id=? AND type=\'purchase_bill\' ORDER BY date,id'],
   expenses: ['SELECT date,category,payee,amount,gst_amount,mode,notes FROM expenses WHERE user_id=? ORDER BY date,id'],
+  all_documents: ['SELECT d.type,d.number,d.date,d.due_date,d.party_name,d.party_gstin,d.place_of_supply,d.status,d.total document_total,d.paid,i.name item,i.hsn,i.unit,i.qty,i.rate,i.discount_pct,i.gst_rate,i.taxable line_taxable,i.tax line_tax,i.total line_total FROM documents d LEFT JOIN document_items i ON i.document_id=d.id WHERE d.user_id=? ORDER BY d.date,d.id,i.id'],
+  payments: ['SELECT p.date,d.type,d.number,d.party_name,p.amount,p.mode,p.reference,p.notes FROM payments p JOIN documents d ON d.id=p.document_id WHERE p.user_id=? ORDER BY p.date,p.id'],
 };
+
+// One file with everything the business has entered, so nothing is lost if the account is ever damaged. Owner / admin only.
+// Password hashes and login tokens are never included.
+app.get('/api/export/backup', wrap(async (req, res) => {
+  const uid = req.uid, all = (sql, ...a) => db.prepare(sql).all(uid, ...a);
+  const [co, parties, items, documents, docItems, payments, expenses, recurring, team, activity] = await Promise.all([
+    company(uid), all('SELECT * FROM parties WHERE user_id=? ORDER BY id'), all('SELECT * FROM items WHERE user_id=? ORDER BY id'),
+    all('SELECT * FROM documents WHERE user_id=? ORDER BY id'),
+    all('SELECT i.* FROM document_items i JOIN documents d ON d.id=i.document_id WHERE d.user_id=? ORDER BY i.id'),
+    all('SELECT * FROM payments WHERE user_id=? ORDER BY id'), all('SELECT * FROM expenses WHERE user_id=? ORDER BY id'),
+    all('SELECT * FROM recurring WHERE user_id=? ORDER BY id'),
+    db.prepare('SELECT id,name,email,role,created_at FROM users WHERE id=? OR owner_id=?').all(uid, uid),
+    all('SELECT * FROM activity_log WHERE user_id=? ORDER BY id DESC LIMIT 5000'),
+  ]);
+  const byDoc = new Map();
+  for (const i of docItems) { const g = byDoc.get(i.document_id) || []; g.push(i); byDoc.set(i.document_id, g); }
+  const body = { app: 'TrackBill', format: 1, exported_at: new Date().toISOString(), company: co, team, parties, items,
+    documents: documents.map((d) => ({ ...d, items: byDoc.get(d.id) || [] })), payments, expenses, recurring, activity };
+  await db.prepare('INSERT INTO activity_log(user_id,actor_id,actor_name,actor_role,action,entity,label,detail,created_at) VALUES(?,?,?,?,?,?,?,?,?)')
+    .run(uid, req.userId, (await getUser(req.userId))?.name || '', req.role, 'export', 'backup', 'Full backup', `${documents.length} documents, ${parties.length} parties, ${items.length} items`, new Date().toISOString());
+  res.set({ 'Content-Type': 'application/json; charset=utf-8', 'Content-Disposition': `attachment; filename="trackbill-backup-${today()}.json"` }).send(JSON.stringify(body, null, 1));
+}));
 app.get('/api/export/:kind', wrap(async (req, res) => {
   const q = EXPORTS[req.params.kind];
   if (!q) return res.status(404).json({ error: 'Unknown export' });

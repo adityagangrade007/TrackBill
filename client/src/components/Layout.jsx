@@ -8,7 +8,7 @@ import { prefetchScreens } from '../prefetch'
 import QuickCreate from './QuickCreate'
 import UserMenu from './UserMenu'
 import Icon from './Icon'
-import { DOCS, DOC_ICON } from '../util'
+import { DOCS, DOC_ICON, can } from '../util'
 
 const Item = ({ to, children, end }) => <NavLink to={to} end={end}>{children}</NavLink>
 
@@ -37,6 +37,7 @@ export default function Layout() {
         <h6>Sales</h6>
         <Item to="/app/customers"><Icon name="users" /> Customers</Item>
         {docLinks('sales')}
+        {can(role, 'manageRecurring') && <Item to="/app/recurring"><Icon name="repeat" /> Recurring invoices</Item>}
         {role !== 'sales' && (
           <>
         <h6>Purchases</h6>

@@ -138,6 +138,80 @@ test('customer detail page: totals, documents, payments; sales person cannot ope
   assert.equal((await call('GET', `/parties/${ven.id}/statement`, { token: st })).status, 404);
 });
 
+test('GSTR-1 / 3B endpoints: month required, GST scheme and GSTIN required, real invoice shows up', async () => {
+  const c = await setup();
+  const d = (await inv(c)).body;
+  const month = d.date.slice(0, 7);
+  assert.equal((await call('GET', '/reports/gstr1', { token: c.token })).status, 400);
+  const g1 = await call('GET', `/reports/gstr1?month=${month}`, { token: c.token });
+  assert.equal(g1.status, 200);
+  assert.equal(g1.body.json.gstin, '29ABCDE1234F1Z5');
+  assert.equal(g1.body.json.b2b.length + g1.body.json.b2cs.length, 1);
+  assert.equal(g1.body.json.doc_issue.doc_det[0].docs[0].from, d.number);
+  const g3 = await call('GET', `/reports/gstr3b?month=${month}`, { token: c.token });
+  assert.equal(g3.status, 200); assert.equal(g3.body.json.sup_details.osup_det.txval, 200);
+  const me = (await call('GET', '/me', { token: c.token })).body;
+  await call('PUT', '/company', { token: c.token, body: { ...me.company, gst_scheme: 'composition' } });
+  assert.equal((await call('GET', `/reports/gstr1?month=${month}`, { token: c.token })).status, 400);
+  const staff = await call('POST', '/users', { token: c.token, body: { name: 'S', email: `g${Date.now()}@t.in`, password: 'secret123', role: 'staff' } });
+  const st = (await call('POST', '/auth/login', { body: { email: staff.body.email, password: 'secret123' } })).body.token;
+  assert.equal((await call('GET', `/reports/gstr1?month=${month}`, { token: st })).status, 403);
+});
+
+test('recurring invoices: catch-up creates each missed invoice once, logs it, pause/resume never back-fills', async () => {
+  const c = await setup();
+  const d = (await inv(c, 2, { due_date: null })).body;
+  const day = (n) => new Date(Date.now() + 5.5 * 3600e3 + n * 864e5).toISOString().slice(0, 10);
+  assert.equal((await call('POST', '/recurring', { token: c.token, body: { source_id: d.id, frequency: 'daily' } })).status, 400);
+  const r = await call('POST', '/recurring', { token: c.token, body: { source_id: d.id, frequency: 'weekly', next_date: day(-15), due_days: 10 } });
+  assert.equal(r.status, 200);
+  const run = await call('POST', '/recurring/run', { token: c.token });
+  assert.equal(run.body.created, 3); // -15, -8, -1
+  assert.equal((await call('POST', '/recurring/run', { token: c.token })).body.created, 0); // nothing twice
+  const list = (await call('GET', '/documents?type=invoice', { token: c.token })).body;
+  assert.equal(list.length, 4);
+  const made = list.filter((x) => x.id !== d.id).sort((a, b) => a.date.localeCompare(b.date));
+  assert.deepEqual(made.map((x) => x.date), [day(-15), day(-8), day(-1)]);
+  assert.equal(made[0].due_date, day(-5)); assert.equal(made[0].total, d.total);
+  const sched = (await call('GET', '/recurring', { token: c.token })).body[0];
+  assert.equal(sched.next_date, day(6)); assert.equal(sched.run_count, 3);
+  const log = (await call('GET', '/activity?entity=invoice&actor=0', { token: c.token })).body;
+  assert.ok(log.length === 0); // actor filter is for real people; automatic rows are shown unfiltered:
+  assert.equal((await call('GET', '/activity?entity=invoice', { token: c.token })).body.filter((x) => x.actor_role === 'system').length, 3);
+  // pause, let it fall behind, resume: restarts from today, no back-fill
+  await call('PATCH', `/recurring/${sched.id}`, { token: c.token, body: { active: false } });
+  await call('PATCH', `/recurring/${sched.id}`, { token: c.token, body: { next_date: day(-30) } });
+  const back = (await call('PATCH', `/recurring/${sched.id}`, { token: c.token, body: { active: true } })).body;
+  assert.equal(back.next_date, day(0));
+  assert.equal((await call('POST', '/recurring/run', { token: c.token })).body.created, 1);
+  // an end date stops the schedule
+  const r2 = (await call('POST', '/recurring', { token: c.token, body: { source_id: d.id, frequency: 'weekly', next_date: day(-8), end_date: day(-7) } })).body;
+  assert.equal((await call('POST', '/recurring/run', { token: c.token })).body.created, 1);
+  assert.equal((await call('GET', '/recurring', { token: c.token })).body.find((x) => x.id === r2.id).active, 0);
+  // staff cannot manage schedules
+  const staff = await call('POST', '/users', { token: c.token, body: { name: 'S', email: `r${Date.now()}@t.in`, password: 'secret123', role: 'staff' } });
+  const st = (await call('POST', '/auth/login', { body: { email: staff.body.email, password: 'secret123' } })).body.token;
+  assert.equal((await call('GET', '/recurring', { token: st })).status, 403);
+  assert.equal((await call('DELETE', `/recurring/${sched.id}`, { token: c.token })).status, 200);
+});
+
+test('backup: owner gets everything without secrets; staff cannot; extra CSV exports work', async () => {
+  const c = await setup();
+  const d = (await inv(c)).body;
+  await call('POST', `/documents/${d.id}/payments`, { token: c.token, body: { amount: 50 } });
+  const r = await call('GET', '/export/backup', { token: c.token });
+  assert.equal(r.status, 200);
+  const b = JSON.parse(typeof r.body === 'string' ? r.body : JSON.stringify(r.body));
+  assert.equal(b.documents.length, 1); assert.equal(b.documents[0].items.length, 1); assert.equal(b.payments.length, 1);
+  assert.equal(b.parties.length, 2); assert.equal(b.items.length, 1); assert.equal(b.company.gstin, '29ABCDE1234F1Z5');
+  assert.ok(!JSON.stringify(b).includes('password_hash') && !JSON.stringify(b).includes('$2'));
+  const csv = await call('GET', '/export/all_documents', { token: c.token });
+  assert.match(csv.body, /Widget/); assert.match((await call('GET', '/export/payments', { token: c.token })).body, /50/);
+  const staff = await call('POST', '/users', { token: c.token, body: { name: 'S', email: `b${Date.now()}@t.in`, password: 'secret123', role: 'staff' } });
+  const st = (await call('POST', '/auth/login', { body: { email: staff.body.email, password: 'secret123' } })).body.token;
+  assert.equal((await call('GET', '/export/backup', { token: st })).status, 403);
+});
+
 test('stock: invoice reduces, edit adjusts, delete restores; purchase bill adds; credit note adds back', async () => {
   const c = await setup();
   const d = (await inv(c, 3)).body;

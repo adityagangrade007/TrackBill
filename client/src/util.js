@@ -83,6 +83,7 @@ const FULL = ['owner', 'admin']
 const CAN = {
   writeDoc: [...FULL, 'staff', 'sales'],        // create, edit, duplicate, convert, change status, share
   deleteDoc: FULL,
+  manageRecurring: FULL,                        // repeat invoices automatically
   recordPayment: [...FULL, 'staff', 'accountant'],
   removePayment: [...FULL, 'accountant'],
   eInvoice: [...FULL, 'staff'],
@@ -99,3 +100,5 @@ export const can = (role, action) => (CAN[action] || []).includes(role)
 
 // sidebar icon name per document type (see components/Icon.jsx)
 export const DOC_ICON = { invoice: 'invoice', quotation: 'quote', proforma: 'copy', challan: 'truck', credit_note: 'undo', purchase_order: 'cart', purchase_bill: 'inbox', debit_note: 'redo' }
+
+export const FREQ = { weekly: 'Every week', monthly: 'Every month', quarterly: 'Every 3 months', yearly: 'Every year' }

@@ -3,11 +3,13 @@ import { BASE, getToken } from '../api'
 import Icon from '../components/Icon'
 import { downloadCsv } from '../csv'
 import { useApi } from '../useApi'
+import GstReturns from '../components/GstReturns'
 import DateRange from '../components/DateRange'
 import { makeRange } from '../dateRange'
-import { fmtDate, inr } from '../util'
+import { useAuth } from '../auth'
+import { can, fmtDate, inr } from '../util'
 
-const TABS = [['gst', 'GST summary'], ['sales', 'Sales'], ['purchase', 'Purchases'], ['recv', 'Receivables'], ['pay', 'Payables'], ['stock', 'Stock'], ['export', 'Export data']]
+const TABS = [['gst', 'GST summary'], ['returns', 'GSTR-1 & 3B'], ['sales', 'Sales'], ['purchase', 'Purchases'], ['recv', 'Receivables'], ['pay', 'Payables'], ['stock', 'Stock'], ['export', 'Export data']]
 const todayStr = () => new Date().toISOString().slice(0, 10)
 
 const Table = ({ cols, rows, empty = 'No data for this period.', foot }) => rows.length === 0 ? <div className="empty">{empty}</div> : (
@@ -33,13 +35,15 @@ function Section({ title, rows, cols, csv, file, empty, foot, totalRow, children
 }
 
 export default function Reports() {
+  const role = useAuth().me?.user.role
   const [tab, setTab] = useState('gst'), [rng, setRng] = useState(() => makeRange('fy'))
   const { from, to } = rng
-  const [dlErr, setErr] = useState('')
+  const [dlErr, setErr] = useState(''), [backedUp, setBackedUp] = useState(() => localStorage.getItem('tb_last_backup') || '')
+  const stale = !backedUp || (Date.parse(todayStr()) - Date.parse(backedUp)) / 864e5 > 30
   const r = `from=${from}&to=${to}`
-  const url = { gst: `/reports/gst?${r}`, sales: `/reports/sales?${r}`, purchase: `/reports/sales?side=purchase&${r}`, recv: '/reports/outstanding', pay: '/reports/outstanding?side=purchase', stock: '/reports/stock', export: '/me' }[tab]
+  const url = { gst: `/reports/gst?${r}`, sales: `/reports/sales?${r}`, purchase: `/reports/sales?side=purchase&${r}`, recv: '/reports/outstanding', pay: '/reports/outstanding?side=purchase', stock: '/reports/stock', export: '/me', returns: '/me' }[tab]
   const { data: fetched, error } = useApi(url)
-  const data = tab === 'export' ? [] : fetched
+  const data = tab === 'export' || tab === 'returns' ? [] : fetched
   const err = dlErr || error
   const dated = ['gst', 'sales', 'purchase'].includes(tab)
   const file = (name) => `trackbill-${name}_${dated ? `${from}_to_${to}` : todayStr()}`
@@ -48,7 +52,8 @@ export default function Reports() {
     try {
       const res = await fetch(`${BASE}/export/${kind}`, { headers: { Authorization: `Bearer ${getToken()}` } })
       if (!res.ok) throw new Error((await res.json()).error || 'Export failed')
-      const a = document.createElement('a'); a.href = URL.createObjectURL(await res.blob()); a.download = `trackbill-${kind}.csv`; a.click()
+      const a = document.createElement('a'); a.href = URL.createObjectURL(await res.blob()); a.download = kind === 'backup' ? `trackbill-backup-${todayStr()}.json` : `trackbill-${kind}.csv`; a.click()
+      if (kind === 'backup') { localStorage.setItem('tb_last_backup', todayStr()); setBackedUp(todayStr()) }
     } catch (x) { setErr(x.message) }
   }
   const party = tab === 'sales' ? 'Customer' : 'Vendor'
@@ -116,9 +121,15 @@ export default function Reports() {
           totalRow={['Total stock value', '', '', '', '', '', '', '', Math.round(data.reduce((s, x) => s + (x.track_stock ? x.value : 0), 0) * 100) / 100]}
           foot={<tfoot><tr><td colSpan={4} className="right"><b>Total stock value</b></td><td className="right"><b>{inr(data.reduce((s, x) => s + (x.track_stock ? x.value : 0), 0))}</b></td></tr></tfoot>} />)}
 
+      {tab === 'returns' && <GstReturns />}
+      {tab === 'export' && can(role, 'manageRecurring') && (
+        <div className="card mb"><h3>Full backup</h3>
+          <p className="muted" style={{ marginTop: -6 }}>One file with all your customers, items, invoices, payments, expenses, schedules and settings. Keep it somewhere safe (Google Drive, email to yourself). Passwords are never included.</p>
+          <div className="row wrap"><button className="btn primary" onClick={() => download('backup')}><Icon name="download" /> Download full backup</button>
+            <span className={'small ' + (stale ? '' : 'muted')} style={stale ? { color: 'var(--warn)' } : undefined}>{backedUp ? `Last backup from this device: ${fmtDate(backedUp)}${stale ? ' — it is time for a new one' : ''}` : 'No backup downloaded from this device yet'}</span></div></div>)}
       {tab === 'export' && (
         <div className="card"><h3>Download your data (CSV)</h3><p className="muted" style={{ marginTop: -6 }}>Opens in Excel or Google Sheets. Useful for backups and for your accountant. Each report tab also has its own Export CSV button.</p>
-          <div className="row wrap">{[['customers', 'Customers'], ['vendors', 'Vendors'], ['items', 'Items'], ['invoices', 'Invoices'], ['purchase_bills', 'Purchase bills'], ['expenses', 'Expenses']].map(([k, l]) => <button key={k} className="btn" onClick={() => download(k)}><Icon name="download" /> {l}</button>)}</div></div>)}
+          <div className="row wrap">{[['customers', 'Customers'], ['vendors', 'Vendors'], ['items', 'Items'], ['invoices', 'Invoices'], ['purchase_bills', 'Purchase bills'], ['expenses', 'Expenses'], ['all_documents', 'All documents with lines'], ['payments', 'Payments']].map(([k, l]) => <button key={k} className="btn" onClick={() => download(k)}><Icon name="download" /> {l}</button>)}</div></div>)}
     </>
   )
 }

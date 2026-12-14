@@ -25,6 +25,7 @@ async function before(req) {
     const p = await db.prepare('SELECT p.*, d.number, d.type doc_type FROM payments p JOIN documents d ON d.id=p.document_id WHERE p.id=? AND p.user_id=?').get(m[1], uid);
     return { kind: 'payment', row: p };
   }
+  if ((m = path.match(/^\/recurring\/(\d+)$/))) return { kind: 'recurring', row: await db.prepare('SELECT * FROM recurring WHERE id=? AND user_id=?').get(m[1], uid) };
   if (path === '/company') return { kind: 'company', row: await db.prepare('SELECT * FROM companies WHERE user_id=?').get(uid) };
   if ((m = path.match(/^\/users\/(\d+)$/))) return { kind: 'user', row: await db.prepare('SELECT id,name,email,role FROM users WHERE id=?').get(m[1]) };
   return null;
@@ -75,6 +76,12 @@ function describe(req, pre, out) {
   if (path === '/expenses' && method === 'POST') return { action: 'create', entity: 'expense', entity_id: out.id, label: out.payee || out.category, detail: `${out.category} · ${inr(out.amount)}` };
   if (pre?.kind === 'expense' && method === 'DELETE' && row) return { action: 'delete', entity: 'expense', entity_id: row.id, label: row.payee || row.category, detail: `${row.category} · ${inr(row.amount)}` };
   if ((m = path.match(/^\/import\/(documents\/)?(\w+)$/)) && method === 'POST') return { action: 'import', entity: m[2], label: 'CSV import', detail: `${out.created ?? 0} added${out.skipped ? `, ${out.skipped} skipped` : ''}${out.errorCount ? `, ${out.errorCount} rows had errors` : ''}` };
+  if (path === '/recurring' && method === 'POST') return { action: 'create', entity: 'recurring', entity_id: out.id, label: out.name, detail: `${out.frequency}, first invoice ${out.next_date}` };
+  if (path === '/recurring/run') return out.created ? { action: 'create', entity: 'recurring', label: 'Run due now', detail: `${out.created} invoice(s) created` } : null;
+  if (pre?.kind === 'recurring' && row) {
+    if (method === 'DELETE') return { action: 'delete', entity: 'recurring', entity_id: row.id, label: row.name, detail: '' };
+    if (method === 'PATCH') return { action: 'update', entity: 'recurring', entity_id: row.id, label: row.name, detail: 'active' in b ? (b.active ? 'resumed' : 'paused') : diff(row, out, ['name', 'frequency', 'next_date', 'end_date']).join(', ') + ' changed' };
+  }
   if (path === '/company' && method === 'PUT') {
     const fields = ['name', 'gstin', 'address', 'city', 'state', 'pincode', 'phone', 'email', 'bank_details', 'upi_id', 'terms', 'gst_scheme', 'logo', 'doc_settings'];
     const changed = fields.filter((f) => f in b && String(row?.[f] ?? '') !== String(f === 'doc_settings' ? JSON.stringify(b[f] || {}) : b[f] ?? ''));
