@@ -17,12 +17,20 @@ export default function Layout() {
   const [open, setOpen] = useState(false)
   const loc = useLocation()
   useEffect(() => { prefetchScreens() }, [])
+  useEffect(() => { // Esc closes the drawer
+    if (!open) return
+    const h = (e) => e.key === 'Escape' && setOpen(false)
+    window.addEventListener('keydown', h)
+    return () => window.removeEventListener('keydown', h)
+  }, [open])
   const role = me?.user.role
   if (!me) return <div className="empty">Loading…</div>
   const docLinks = (side) => Object.entries(DOCS).filter(([, d]) => d.side === side).map(([k, d]) => <Item key={k} to={`/app/d/${k}`}><Icon name={DOC_ICON[k]} /> {d.plural}</Item>)
   return (
     <div className="shell" onClick={() => open && setOpen(false)}>
+      {open && <div className="sidebg noprint" aria-hidden="true" />}
       <aside className={'side' + (open ? ' open' : '')}>
+        <button type="button" className="side-x" aria-label="Close menu" onClick={(e) => { e.stopPropagation(); setOpen(false) }}><Icon name="x" size={18} /></button>
         <Link to={role === 'sales' ? '/app/customers' : '/app'} className="logo" title="Go to dashboard"><Logo /> TrackBill</Link>
         {me.user.superadmin ? (
           <>

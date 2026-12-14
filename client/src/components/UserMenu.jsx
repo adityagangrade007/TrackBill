@@ -24,6 +24,7 @@ export default function UserMenu({ name, roleLabel, onLogout }) {
       </button>
       {open && (
         <div className="qc-menu um-menu" role="menu">
+          <button type="button" className="xbtn qc-x" aria-label="Close menu" onClick={() => setOpen(false)}><Icon name="x" size={16} /></button>
           <div className="um-head"><b>{name}</b><span className="muted small" style={{ textTransform: 'capitalize' }}>{roleLabel}</span></div>
           <Link to="/app/settings" role="menuitem" className="qc-item" onClick={() => setOpen(false)}><Icon name="settings" size={16} /> Settings</Link>
           <button role="menuitem" className="qc-item um-out" onClick={() => { setOpen(false); onLogout(); nav('/') }}><Icon name="logout" size={16} /> Log out</button>

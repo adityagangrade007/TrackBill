@@ -56,7 +56,7 @@ export default function ScanModal({ kind, docType, label, party, onClose, onResu
   }
   const noun = kind === 'expense' ? 'bill or receipt' : (label || 'document').toLowerCase()
   return (
-    <Modal title={`Scan a ${noun}`} onClose={busy ? () => {} : onClose}>
+    <Modal title={`Scan a ${noun}`} onClose={onClose} closable={!busy}>
       {err && <div className="alert err">{err}</div>}
       <p className="small muted" style={{ marginTop: 0 }}>Upload a photo or PDF of a {noun}. We read it and fill in the form for you to check — nothing is saved until you press Save.
         {enabled ? ' The file is sent to Claude (Anthropic) to be read and is not stored by TrackBill.' : ' Reading happens in your browser: the file is not uploaded anywhere.'}</p>

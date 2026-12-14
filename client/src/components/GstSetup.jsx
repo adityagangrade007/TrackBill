@@ -21,7 +21,7 @@ export default function GstSetup() {
     try { await api.put('/company', { ...me.company, gst_scheme: scheme, gstin: scheme === 'nongst' ? '' : g, state }); await refresh() } catch (x) { setErr(x.message); setBusy(false) }
   }
   return (
-    <Modal title="Configure GST to start" onClose={() => {}}>
+    <Modal title="Configure GST to start" onClose={() => {}} closable={false}>
       <p className="muted" style={{ marginTop: -8 }}>Enter your GSTIN and pick your scheme. If you are not registered for GST yet, leave GSTIN empty and choose Non-GST.</p>
       {err && <div className="alert err">{err}</div>}
       <div className="row mb">{SCHEMES.map(([k, l]) => <button key={k} type="button" className={'btn ' + (scheme === k ? 'primary' : '')} style={{ flex: 1 }} onClick={() => setScheme(k)}>{l}</button>)}</div>

@@ -39,6 +39,7 @@ export default function QuickCreate({ role }) {
       </button>
       {open && (
         <div className="qc-menu" role="menu">
+          <button type="button" className="xbtn qc-x" aria-label="Close menu" onClick={() => setOpen(false)}><Icon name="x" size={16} /></button>
           {sections.map((g) => (
             <div key={g.title}>
               <div className="qc-title">{g.title}</div>
