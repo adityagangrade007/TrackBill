@@ -1,6 +1,7 @@
 // Activity log: records who changed what. Runs as middleware after auth, so every write route is covered
 // without touching the handlers. A logging failure must never break the request it describes.
 import { db } from './db.js';
+import { publish } from './realtime.js';
 
 const inr = (n) => '₹' + Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
 const lineKey = (l) => [l.name, Number(l.qty), Number(l.rate), Number(l.gst_rate), Number(l.discount_pct || 0)].join('|');
@@ -97,6 +98,7 @@ function describe(req, pre, out) {
   return null;
 }
 
+const VERB = { create: 'created', update: 'edited', delete: 'deleted', payment: 'recorded a payment on', payment_removed: 'removed a payment from', status: 'changed the status of', convert: 'converted', import: 'imported', share: 'shared', unshare: 'stopped sharing' };
 export const auditMiddleware = (getUser) => async (req, res, next) => {
   if (req.method === 'GET' || req.method === 'OPTIONS' || req.path.startsWith('/admin') || req.path.startsWith('/scan') || req.path.startsWith('/activity')) return next();
   const snap = { method: req.method, path: req.path, body: req.body }; // req.path is rewritten once the response is sent
@@ -112,6 +114,8 @@ export const auditMiddleware = (getUser) => async (req, res, next) => {
       const u = await getUser(req.userId);
       await db.prepare('INSERT INTO activity_log(user_id,actor_id,actor_name,actor_role,action,entity,entity_id,label,detail,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)')
         .run(req.uid, req.userId, u?.name || '', req.role, ev.action, String(ev.entity || ''), ev.entity_id ?? null, String(ev.label || '').slice(0, 200), String(ev.detail || '').slice(0, 500), new Date().toISOString());
+      const noun = ev.entity && !['settings', 'team', 'account'].includes(ev.entity) ? ev.entity.replace('_', ' ') : '';
+      publish(req.uid, { type: 'activity', actor_id: req.userId, text: `${u?.name || 'Someone'} ${VERB[ev.action] || ev.action} ${noun} ${ev.label || ''}`.replace(/\s+/g, ' ').trim() });
     } catch (e) { console.error('activity log failed:', e.message); }
   });
   next();

@@ -734,3 +734,48 @@ test('notifications: overdue and soon-due invoices, low stock; sales users are r
   const st = (await call('POST', '/auth/login', { body: { email: sales.body.email, password: 'secret123' } })).body.token;
   assert.equal((await call('GET', '/notifications', { token: st })).status, 403);
 });
+
+test('live stream: teammates changes arrive as events; sales users are refused', async () => {
+  const c = await setup();
+  const ac = new AbortController();
+  const r = await fetch(base + '/notifications/stream', { headers: { authorization: `Bearer ${c.token}` }, signal: ac.signal });
+  assert.equal(r.status, 200);
+  assert.match(r.headers.get('content-type'), /text\/event-stream/);
+  const reader = r.body.getReader(), dec = new TextDecoder();
+  let seen = '';
+  const pump = (async () => { try { for (;;) { const { value, done } = await reader.read(); if (done) break; seen += dec.decode(value); } } catch { /* aborted */ } })();
+  await new Promise((r2) => setTimeout(r2, 100));
+  const d = (await inv(c)).body;
+  for (let i = 0; i < 30 && !seen.includes('"type":"activity"'); i++) await new Promise((r2) => setTimeout(r2, 50));
+  ac.abort(); await pump;
+  assert.match(seen, /"type":"activity"/);
+  assert.match(seen, new RegExp(d.number.replace(/[/]/g, '\\/')));
+  const other = await setup();
+  const sales = await call('POST', '/users', { token: other.token, body: { name: 'Sal', email: `st${Date.now()}@t.in`, password: 'secret123', role: 'sales' } });
+  const st = (await call('POST', '/auth/login', { body: { email: sales.body.email, password: 'secret123' } })).body.token;
+  assert.equal((await fetch(base + '/notifications/stream', { headers: { authorization: `Bearer ${st}` } })).status, 403);
+});
+
+test('push: key, subscribe validation, per-device unsubscribe, and the daily digest runs once', async () => {
+  const c = await setup();
+  const key = await call('GET', '/push/key', { token: c.token });
+  assert.equal(key.status, 200);
+  assert.ok(key.body.key.length > 60);
+  assert.equal((await call('POST', '/push/subscribe', { token: c.token, body: { endpoint: 'http://insecure', keys: {} } })).status, 400);
+  const sub = { endpoint: 'https://127.0.0.1:9/push/abc', keys: { p256dh: 'BPk', auth: 'au' } };
+  assert.equal((await call('POST', '/push/subscribe', { token: c.token, body: sub })).status, 200);
+  assert.equal((await call('POST', '/push/test', { token: (await setup()).token })).status, 400); // another business has no device
+  const { db } = await import('../src/db.js');
+  const { runDigest } = await import('../src/push.js');
+  await inv(c, 1, { due_date: new Date(Date.now() - 3 * 864e5).toISOString().slice(0, 10) });
+  await runDigest({ now: '2030-01-01', hour: 8 });
+  assert.equal((await db.prepare('SELECT last_digest FROM push_subscriptions WHERE endpoint=?').get(sub.endpoint)).last_digest, ''); // too early in the day
+  await runDigest({ now: '2030-01-01', hour: 10 });
+  assert.equal((await db.prepare('SELECT last_digest FROM push_subscriptions WHERE endpoint=?').get(sub.endpoint)).last_digest, '2030-01-01');
+  assert.equal((await call('POST', '/push/unsubscribe', { token: c.token, body: { endpoint: sub.endpoint } })).status, 200);
+  assert.equal((await db.prepare('SELECT COUNT(*) c FROM push_subscriptions WHERE endpoint=?').get(sub.endpoint)).c, 0);
+  // an accountant may turn alerts on for their own device
+  const acc = await call('POST', '/users', { token: c.token, body: { name: 'Acc', email: `ac${Date.now()}@t.in`, password: 'secret123', role: 'accountant' } });
+  const at = (await call('POST', '/auth/login', { body: { email: acc.body.email, password: 'secret123' } })).body.token;
+  assert.equal((await call('POST', '/push/subscribe', { token: at, body: sub })).status, 200);
+});

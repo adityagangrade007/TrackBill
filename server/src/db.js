@@ -115,6 +115,12 @@ CREATE TABLE IF NOT EXISTS activity_log (
   action TEXT NOT NULL, entity TEXT DEFAULT '', entity_id INTEGER, label TEXT DEFAULT '', detail TEXT DEFAULT '', created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_activity_user ON activity_log(user_id, id);
+CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS push_subscriptions (
+  id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, login_id INTEGER NOT NULL, endpoint TEXT NOT NULL UNIQUE, p256dh TEXT NOT NULL, auth TEXT NOT NULL,
+  last_digest TEXT DEFAULT '', created_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_push_user ON push_subscriptions(user_id);
 CREATE TABLE IF NOT EXISTS recurring (
   id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, name TEXT NOT NULL, type TEXT NOT NULL DEFAULT 'invoice', party_id INTEGER,
   template TEXT NOT NULL, amount REAL DEFAULT 0, frequency TEXT NOT NULL, anchor_day INTEGER, next_date TEXT NOT NULL, end_date TEXT,

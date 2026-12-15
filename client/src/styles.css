@@ -235,3 +235,8 @@ input[type=color]{padding:2px;height:40px;width:64px;cursor:pointer}
 .nf-empty{display:flex;flex-direction:column;align-items:center;gap:4px;padding:28px 20px;text-align:center;border-top:1px solid var(--line);color:var(--ok)}.nf-empty b{color:var(--ink)}
 .nf-foot{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 14px;border-top:1px solid var(--line)}.nf-foot select{width:auto;padding:3px 6px;font-size:13px}
 @media(max-width:620px){.nf-menu{padding-top:0}.nf-head{padding-right:50px}}
+.nf-push{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:10px 14px;border-top:1px solid var(--line)}
+.toasts{position:fixed;right:16px;bottom:16px;z-index:60;display:flex;flex-direction:column;gap:8px;max-width:min(360px,calc(100vw - 32px))}
+.toast{display:flex;align-items:center;gap:10px;background:var(--ink);color:var(--surface);padding:10px 8px 10px 14px;border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.25);font-size:13.5px;animation:tin .2s ease}
+.toast span{flex:1;min-width:0;overflow-wrap:anywhere}.toast .xbtn{background:rgba(255,255,255,.15);color:inherit;width:26px;height:26px}.toast .xbtn:hover{background:rgba(255,255,255,.3);color:inherit}
+@keyframes tin{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}

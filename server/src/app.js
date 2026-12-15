@@ -10,16 +10,19 @@ import { fileURLToPath } from 'node:url';
 import { db, dbKind, tx } from './db.js';
 import { DOC_IMPORT_MAX_DOCS, IMPORT_MAX, checkItem, checkParty, groupDocuments } from './importer.js';
 import { SCAN_MAX_BYTES, SCAN_TYPES, scanEnabled, scanFile } from './scan.js';
-import { FREQUENCIES, addDays, nextDate, runRecurring } from './recurring.js';
+import { FREQUENCIES, nextDate, runRecurring } from './recurring.js';
 import { buildGstr1, buildGstr3b, GSTIN_RE } from './gstr.js';
 import { auditMiddleware, listActivity } from './audit.js';
+import { buildNotifications, publicNotifications } from './notifications.js';
+import { subscribe } from './realtime.js';
+import { pushReady, removeSubscription, runDigest, saveSubscription, sendTest } from './push.js';
 import { DOC_TYPES, computeTotals, fiscalYear, r2 } from './gst.js';
 
 if (process.env.NODE_ENV === 'production' && !process.env.JWT_SECRET) throw new Error('JWT_SECRET must be set in production');
 const SECRET = process.env.JWT_SECRET || 'trackbill-dev-secret-change-me';
 const app = express();
 app.disable('x-powered-by');
-app.use(compression());
+app.use(compression({ filter: (req, res) => (req.path === '/api/notifications/stream' ? false : compression.filter(req, res)) })); // never buffer the live stream
 app.use(cors({ origin: process.env.CORS_ORIGIN ? process.env.CORS_ORIGIN.split(',') : true, exposedHeaders: ['X-Total-Count'] }));
 app.use((req, res, next) => {
   res.set({ 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'SAMEORIGIN', 'Referrer-Policy': 'same-origin' });
@@ -149,6 +152,7 @@ async function salesAllowed(req) {
 function allowed(role, method, path) {
   if (role === 'owner' || role === 'admin') return true;
   if (path.startsWith('/activity') || path.startsWith('/recurring') || path === '/export/backup') return false;
+  if (path.startsWith('/push/')) return true; // every non-sales role can turn alerts on for their own device
   const write = method !== 'GET';
   if (path.startsWith('/users') || path.startsWith('/company') && write) return false;
   if (role === 'accountant') return !write || /^\/documents\/\d+\/payments$/.test(path) || path.startsWith('/payments/') || path.startsWith('/expenses');
@@ -205,35 +209,24 @@ app.delete('/api/activity', wrap(async (req) => {
     return { deleted: n };
   });
 }));
-// In-app notifications, worked out from live data each time (nothing is stored): payments due soon or overdue, low stock, paused schedules.
-// ?days=N is how many days ahead "due soon" looks (default 3). Read/dismissed state lives in the browser.
-const dayDiff = (a, b) => Math.round((Date.parse(a) - Date.parse(b)) / 864e5);
-const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+// In-app notifications, worked out from live data each time (nothing is stored). ?days=N is how many days ahead "due soon" looks (default 3).
+// Read/dismissed state lives in the browser.
 app.get('/api/notifications', wrap(async (req) => {
-  const days = Math.min(Math.max(parseInt(req.query.days, 10) || 3, 1), 30), now = localToday();
-  const horizon = new Date(Date.parse(now) + days * 864e5).toISOString().slice(0, 10);
-  const out = [];
-  const docs = await db.prepare(`SELECT id,type,number,party_name,due_date,total,paid FROM documents WHERE user_id=? AND type IN ('invoice','purchase_bill')
-    AND due_date IS NOT NULL AND due_date<=? AND total-paid>0.005 ORDER BY due_date LIMIT 60`).all(req.uid, horizon);
-  for (const d of docs) {
-    const left = dayDiff(d.due_date, now), due = r2(d.total - d.paid), sales = d.type === 'invoice', who = d.party_name || (sales ? 'Walk-in customer' : 'vendor');
-    const when = left < 0 ? `overdue by ${plural(-left, 'day')}` : left === 0 ? 'due today' : `due in ${plural(left, 'day')}`;
-    out.push({
-      key: `due:${d.id}:${d.due_date}:${left < 0 ? 'late' : 'soon'}`, type: sales ? 'invoice_due' : 'bill_due', severity: left < 0 ? 'bad' : 'warn',
-      title: `${d.number} ${when}`, body: sales ? `${who} still owes ₹${due.toLocaleString('en-IN')}` : `You owe ${who} ₹${due.toLocaleString('en-IN')}`,
-      link: `/app/d/${d.type}/${d.id}`, date: d.due_date, rank: left,
-    });
-  }
-  const low = await db.prepare('SELECT id,name,stock,min_stock,unit FROM items WHERE user_id=? AND track_stock=1 AND stock<=min_stock ORDER BY stock LIMIT 20').all(req.uid);
-  for (const i of low) out.push({ key: `stock:${i.id}:${i.stock}`, type: 'low_stock', severity: i.stock <= 0 ? 'bad' : 'warn', title: `${i.name} is ${i.stock <= 0 ? 'out of stock' : 'running low'}`,
-    body: `${i.stock} ${i.unit} left (alert level ${i.min_stock})`, link: `/app/items/${i.id}`, date: now, rank: 100 });
-  if (req.role === 'owner' || req.role === 'admin') {
-    const paused = await db.prepare("SELECT id,name,last_error FROM recurring WHERE user_id=? AND active=0 AND last_error<>'' LIMIT 10").all(req.uid);
-    for (const r of paused) out.push({ key: `rec:${r.id}:${r.last_error}`, type: 'recurring_failed', severity: 'bad', title: `Recurring invoice “${r.name}” was paused`, body: r.last_error, link: '/app/recurring', date: now, rank: -1000 });
-  }
-  out.sort((a, b) => (a.severity === b.severity ? a.rank - b.rank : a.severity === 'bad' ? -1 : 1));
-  return out.map(({ rank, ...n }) => n);
+  const days = Math.min(Math.max(parseInt(req.query.days, 10) || 3, 1), 30);
+  return publicNotifications(await buildNotifications(req.uid, { role: req.role, days, now: localToday() }));
 }));
+// Live channel: the server writes a line whenever someone in the business changes something, so the bell can update at once.
+app.get('/api/notifications/stream', (req, res) => {
+  res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache, no-transform', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
+  res.write('retry: 5000\n\n: connected\n\n');
+  subscribe(req.uid, res);
+});
+// Browser push: the page asks for the public key, then registers the device's subscription.
+app.get('/api/push/key', wrap(async () => ({ key: await pushReady() })));
+app.post('/api/push/subscribe', wrap(async (req) => { await saveSubscription(req.uid, req.userId, req.body); return { ok: true }; }));
+app.post('/api/push/unsubscribe', wrap(async (req) => { await removeSubscription(req.userId, req.body?.endpoint); return { ok: true }; }));
+app.post('/api/push/test', wrap(async (req) => { const sent = await sendTest(req.userId); if (!sent) throw bad('No subscribed device found. Turn alerts on first.'); return { sent }; }));
+export const runPushDigest = () => runDigest();
 app.get('/api/activity/people', wrap(async (req) => await db.prepare('SELECT DISTINCT actor_id id, actor_name name FROM activity_log WHERE user_id=? ORDER BY actor_name').all(req.uid)));
 
 app.get('/api/me', wrap(async (req) => ({
