@@ -205,6 +205,35 @@ app.delete('/api/activity', wrap(async (req) => {
     return { deleted: n };
   });
 }));
+// In-app notifications, worked out from live data each time (nothing is stored): payments due soon or overdue, low stock, paused schedules.
+// ?days=N is how many days ahead "due soon" looks (default 3). Read/dismissed state lives in the browser.
+const dayDiff = (a, b) => Math.round((Date.parse(a) - Date.parse(b)) / 864e5);
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+app.get('/api/notifications', wrap(async (req) => {
+  const days = Math.min(Math.max(parseInt(req.query.days, 10) || 3, 1), 30), now = localToday();
+  const horizon = new Date(Date.parse(now) + days * 864e5).toISOString().slice(0, 10);
+  const out = [];
+  const docs = await db.prepare(`SELECT id,type,number,party_name,due_date,total,paid FROM documents WHERE user_id=? AND type IN ('invoice','purchase_bill')
+    AND due_date IS NOT NULL AND due_date<=? AND total-paid>0.005 ORDER BY due_date LIMIT 60`).all(req.uid, horizon);
+  for (const d of docs) {
+    const left = dayDiff(d.due_date, now), due = r2(d.total - d.paid), sales = d.type === 'invoice', who = d.party_name || (sales ? 'Walk-in customer' : 'vendor');
+    const when = left < 0 ? `overdue by ${plural(-left, 'day')}` : left === 0 ? 'due today' : `due in ${plural(left, 'day')}`;
+    out.push({
+      key: `due:${d.id}:${d.due_date}:${left < 0 ? 'late' : 'soon'}`, type: sales ? 'invoice_due' : 'bill_due', severity: left < 0 ? 'bad' : 'warn',
+      title: `${d.number} ${when}`, body: sales ? `${who} still owes ₹${due.toLocaleString('en-IN')}` : `You owe ${who} ₹${due.toLocaleString('en-IN')}`,
+      link: `/app/d/${d.type}/${d.id}`, date: d.due_date, rank: left,
+    });
+  }
+  const low = await db.prepare('SELECT id,name,stock,min_stock,unit FROM items WHERE user_id=? AND track_stock=1 AND stock<=min_stock ORDER BY stock LIMIT 20').all(req.uid);
+  for (const i of low) out.push({ key: `stock:${i.id}:${i.stock}`, type: 'low_stock', severity: i.stock <= 0 ? 'bad' : 'warn', title: `${i.name} is ${i.stock <= 0 ? 'out of stock' : 'running low'}`,
+    body: `${i.stock} ${i.unit} left (alert level ${i.min_stock})`, link: `/app/items/${i.id}`, date: now, rank: 100 });
+  if (req.role === 'owner' || req.role === 'admin') {
+    const paused = await db.prepare("SELECT id,name,last_error FROM recurring WHERE user_id=? AND active=0 AND last_error<>'' LIMIT 10").all(req.uid);
+    for (const r of paused) out.push({ key: `rec:${r.id}:${r.last_error}`, type: 'recurring_failed', severity: 'bad', title: `Recurring invoice “${r.name}” was paused`, body: r.last_error, link: '/app/recurring', date: now, rank: -1000 });
+  }
+  out.sort((a, b) => (a.severity === b.severity ? a.rank - b.rank : a.severity === 'bad' ? -1 : 1));
+  return out.map(({ rank, ...n }) => n);
+}));
 app.get('/api/activity/people', wrap(async (req) => await db.prepare('SELECT DISTINCT actor_id id, actor_name name FROM activity_log WHERE user_id=? ORDER BY actor_name').all(req.uid)));
 
 app.get('/api/me', wrap(async (req) => ({

@@ -219,3 +219,19 @@ input[type=color]{padding:2px;height:40px;width:64px;cursor:pointer}
 .di-btn:hover{background:var(--surface3);color:var(--ink)}.di-btn:disabled{cursor:not-allowed;opacity:.5}
 .di-native{position:absolute;right:0;bottom:0;width:1px;height:1px;opacity:0;pointer-events:none;padding:0;border:0}
 .toolbar .dateinput,.row>.dateinput{width:auto}
+
+/* notifications bell */
+.nf-btn{position:relative;padding:8px 10px}
+.nf-dot{position:absolute;top:-6px;right:-6px;min-width:18px;height:18px;padding:0 5px;border-radius:99px;background:var(--bad);color:#fff;font-size:11px;font-weight:700;display:grid;place-items:center;line-height:1;border:2px solid var(--surface)}
+.nf-menu{width:370px;padding:0}.nf-head{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:12px 12px 8px 14px;flex-wrap:wrap}
+.nf-list{max-height:min(60vh,420px);overflow:auto;border-top:1px solid var(--line)}
+.nf-item{display:flex;align-items:flex-start;gap:4px;padding:2px 6px 2px 0;border-bottom:1px solid var(--line2);border-left:3px solid transparent}
+.nf-item.bad{border-left-color:var(--bad)}.nf-item.warn{border-left-color:var(--warn)}.nf-item:hover{background:var(--surface2)}
+.nf-item.read .nf-tx b{font-weight:500;color:var(--ink2)}
+.nf-main{flex:1;min-width:0;display:flex;gap:10px;align-items:flex-start;text-align:left;background:none;border:0;padding:10px 4px 10px 10px;cursor:pointer;font:inherit;color:inherit}
+.nf-ic{flex:none;width:30px;height:30px;border-radius:50%;display:grid;place-items:center;background:var(--warn-l);color:var(--warn)}.nf-item.bad .nf-ic{background:var(--bad-l);color:var(--bad)}
+.nf-tx{display:flex;flex-direction:column;min-width:0}.nf-tx b{font-size:13.5px}
+.nf-x{width:26px;height:26px;margin-top:10px;background:transparent}
+.nf-empty{display:flex;flex-direction:column;align-items:center;gap:4px;padding:28px 20px;text-align:center;border-top:1px solid var(--line);color:var(--ok)}.nf-empty b{color:var(--ink)}
+.nf-foot{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 14px;border-top:1px solid var(--line)}.nf-foot select{width:auto;padding:3px 6px;font-size:13px}
+@media(max-width:620px){.nf-menu{padding-top:0}.nf-head{padding-right:50px}}

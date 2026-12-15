@@ -711,3 +711,26 @@ test('payment date cannot be in the past', async () => {
   assert.equal((await pay(ist(0))).status, 200);
   assert.equal((await pay(ist(2))).status, 200);
 });
+
+test('notifications: overdue and soon-due invoices, low stock; sales users are refused', async () => {
+  const c = await setup();
+  const ist = (days) => new Date(Date.now() + 5.5 * 3600e3 + days * 864e5).toISOString().slice(0, 10);
+  assert.equal((await call('GET', '/notifications', { token: c.token })).body.filter((n) => n.type !== 'low_stock').length, 0);
+  const late = (await inv(c, 1, { due_date: ist(-2) })).body;
+  const soon = (await inv(c, 1, { due_date: ist(2) })).body;
+  await inv(c, 1, { due_date: ist(20) });
+  const paid = (await inv(c, 1, { due_date: ist(-5) })).body;
+  await call('POST', `/documents/${paid.id}/payments`, { token: c.token, body: { amount: paid.total, mode: 'Cash' } });
+  const n = (await call('GET', '/notifications', { token: c.token })).body.filter((x) => x.type === 'invoice_due');
+  assert.equal(n.length, 2);
+  assert.equal(n[0].link, `/app/d/invoice/${late.id}`);
+  assert.equal(n[0].severity, 'bad');
+  assert.match(n[0].title, /overdue by 2 days/);
+  assert.equal(n[1].link, `/app/d/invoice/${soon.id}`);
+  assert.match(n[1].title, /due in 2 days/);
+  // a wider window picks up the one 20 days out as well
+  assert.equal((await call('GET', '/notifications?days=30', { token: c.token })).body.filter((x) => x.type === 'invoice_due').length, 3);
+  const sales = await call('POST', '/users', { token: c.token, body: { name: 'Sal Sales', email: `n${Date.now()}@t.in`, password: 'secret123', role: 'sales' } });
+  const st = (await call('POST', '/auth/login', { body: { email: sales.body.email, password: 'secret123' } })).body.token;
+  assert.equal((await call('GET', '/notifications', { token: st })).status, 403);
+});

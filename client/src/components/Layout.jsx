@@ -7,6 +7,7 @@ import GstSetup from './GstSetup'
 import { prefetchScreens } from '../prefetch'
 import QuickCreate from './QuickCreate'
 import UserMenu from './UserMenu'
+import Notifications from './Notifications'
 import Icon from './Icon'
 import { DOCS, DOC_ICON, can } from '../util'
 import { applyTheme, clearTheme } from '../theme'
@@ -83,6 +84,7 @@ export default function Layout() {
             <strong>{me.company.name || 'Your business'}</strong>
           </div>
           <div className="row">
+            {!me.user.superadmin && role !== 'sales' && <Notifications userId={me.user.id} />}
             {!me.user.superadmin && <QuickCreate role={role} />}
             <UserMenu name={me.user.name} roleLabel={me.user.superadmin ? 'Super admin' : role} onLogout={logout} />
           </div>
