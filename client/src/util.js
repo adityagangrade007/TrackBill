@@ -1,7 +1,15 @@
 export const inr = (n) => '₹' + Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 export const inr0 = (n) => '₹' + Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 });
-export const fmtDate = (d) => (d ? new Date(d).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—');
-export const today = () => new Date().toISOString().slice(0, 10);
+// Indian date style everywhere: dd/mm/yyyy. Works on the plain YYYY-MM-DD strings (and ISO timestamps) without any timezone shifting.
+export const fmtDate = (d) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(d || ''); return m ? `${m[3]}/${m[2]}/${m[1]}` : '—' }
+export const parseDmy = (s) => { // 'dd/mm/yyyy' (also - or .) -> 'YYYY-MM-DD', or '' when it is not a real calendar date
+  const m = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/.exec(String(s).trim())
+  if (!m) return ''
+  const [d, mo, y] = [Number(m[1]), Number(m[2]), Number(m[3])], dt = new Date(Date.UTC(y, mo - 1, d))
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === mo - 1 && dt.getUTCDate() === d ? `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}` : ''
+}
+// the user's own calendar day (toISOString would give yesterday's date for a few hours after midnight in India)
+export const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` };
 export const r2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
 
 export const STATES = ['Andaman and Nicobar Islands', 'Andhra Pradesh', 'Arunachal Pradesh', 'Assam', 'Bihar', 'Chandigarh', 'Chhattisgarh',

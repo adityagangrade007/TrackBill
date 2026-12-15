@@ -193,3 +193,29 @@ html[data-theme="dark"] .alert[style]{color:inherit}
 .side .logo img.biz{max-height:34px;max-width:160px;object-fit:contain;border-radius:6px;background:#fff;padding:2px}
 .side .logo span.nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:140px}
 input[type=color]{padding:2px;height:40px;width:64px;cursor:pointer}
+
+/* desktop: collapsible sidebar (icons only) */
+.side-head{display:flex;align-items:flex-start;gap:6px}.side-head .logo{flex:1;min-width:0}
+.side-toggle{display:none}
+@media(min-width:961px){
+  .side-toggle{display:grid;place-items:center;flex:none;width:36px;height:36px;margin-bottom:14px;border:0;border-radius:9px;background:transparent;color:var(--side-ink);cursor:pointer}
+  .side-toggle:hover{background:var(--side-hover);color:#fff}
+  .side,.main{transition:width .2s,margin-left .2s,padding .2s}
+  .shell.collapsed .side{width:68px;padding:18px 10px}
+  .shell.collapsed .main{margin-left:68px}
+  .shell.collapsed .side-head{flex-direction:column;align-items:center;gap:0}
+  .shell.collapsed .side .logo{padding:0 0 14px;flex:none}
+  .shell.collapsed .side .logo .nm,.shell.collapsed .side .logo>span:not(.logo-mark){display:none}
+  .shell.collapsed .side .logo img.biz{max-width:42px;max-height:34px}
+  .shell.collapsed .side a:not(.logo){justify-content:center;padding:10px 0}
+  .shell.collapsed .side a .lbl{display:none}
+  .shell.collapsed .side h6{font-size:0;height:1px;margin:12px 8px;background:var(--side-hover)}
+}
+@media(max-width:960px){.side-head .logo{padding-bottom:18px}}
+
+/* dd/mm/yyyy date box */
+.dateinput{position:relative;display:inline-block;width:100%}.dateinput>input[type=text]{padding-right:38px}
+.di-btn{position:absolute;right:3px;top:50%;transform:translateY(-50%);display:grid;place-items:center;width:32px;height:32px;border:0;border-radius:8px;background:transparent;color:var(--ink2);cursor:pointer}
+.di-btn:hover{background:var(--surface3);color:var(--ink)}.di-btn:disabled{cursor:not-allowed;opacity:.5}
+.di-native{position:absolute;right:0;bottom:0;width:1px;height:1px;opacity:0;pointer-events:none;padding:0;border:0}
+.toolbar .dateinput,.row>.dateinput{width:auto}

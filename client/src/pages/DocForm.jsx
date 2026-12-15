@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
+import DateInput from '../components/DateInput'
 import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { api } from '../api'
 import { useAuth } from '../auth'
 import Icon from '../components/Icon'
 import PartyForm from '../components/PartyForm'
-import { DOCS, GST_RATES, STATES, UNITS, computeTotals, inr, today } from '../util'
+import ItemForm from '../components/ItemForm'
+import { DOCS, GST_RATES, STATES, UNITS, can, computeTotals, inr, today } from '../util'
 
 const parseDs = (c) => { try { return JSON.parse(c.doc_settings || '{}') } catch { return {} } }
 const blank = () => ({ item_id: '', name: '', hsn: '', unit: 'NOS', qty: 1, rate: '', discount_pct: 0, gst_rate: 18 })
@@ -16,7 +18,7 @@ export default function DocForm() {
   const nav = useNavigate()
   const scan = useLocation().state?.scan
   const { me } = useAuth()
-  const [parties, setParties] = useState([]), [items, setItems] = useState([]), [addParty, setAddParty] = useState(false), [scanned, setScanned] = useState(scan || null)
+  const [parties, setParties] = useState([]), [items, setItems] = useState([]), [addParty, setAddParty] = useState(false), [newItemFor, setNewItemFor] = useState(null), [scanned, setScanned] = useState(scan || null)
   const [f, setF] = useState(() => {
     const base = { party_id: '', date: today(), due_date: cfg?.payable ? plus(Number(parseDs(me.company)[type]?.due_days) || (parseDs(me.company)[type]?.due_days === 0 ? 0 : 15)) : '', number: '', place_of_supply: '', notes: '', terms: parseDs(me.company)[type]?.terms || me.company.terms || '' }
     const pre = new URLSearchParams(window.location.search).get('party') // "New invoice" from a customer page
@@ -40,6 +42,7 @@ export default function DocForm() {
     }).catch((e) => setErr(e.message))
   }, [id])
 
+  const canAddItem = can(me.user.role, 'writeItem')
   const party = parties.find((p) => p.id === Number(f.party_id))
   const pos = f.place_of_supply || party?.state || me.company.state
   const taxed = !me.company.gst_scheme || me.company.gst_scheme === 'gst'
@@ -47,7 +50,16 @@ export default function DocForm() {
 
   if (!cfg) return <Navigate to="/app" replace />
   const setLine = (i, patch) => setLines(lines.map((l, k) => (k === i ? { ...l, ...patch } : l)))
+  const fill = (it) => ({ item_id: it.id, name: it.name, hsn: it.hsn, unit: it.unit, gst_rate: it.gst_rate, rate: cfg.side === 'purchase' ? it.purchase_price : it.sale_price })
+  // a freshly created item goes into the line it was requested from (or the first empty line, or a new one)
+  const itemAdded = (it) => {
+    setItems((prev) => [...prev, it].sort((a, b) => a.name.localeCompare(b.name)))
+    const at = newItemFor >= 0 ? newItemFor : lines.findIndex((l) => !l.item_id && !l.name.trim())
+    setLines(at >= 0 ? lines.map((l, k) => (k === at ? { ...l, ...fill(it) } : l)) : [...lines, { ...blank(), ...fill(it) }])
+    setNewItemFor(null)
+  }
   const pick = (i, itemId) => {
+    if (itemId === '__new') return setNewItemFor(i)
     const it = items.find((x) => x.id === Number(itemId))
     if (!it) return setLine(i, { item_id: '' })
     setLine(i, { item_id: it.id, name: it.name, hsn: it.hsn, unit: it.unit, gst_rate: it.gst_rate, rate: cfg.side === 'purchase' ? it.purchase_price : it.sale_price })
@@ -85,8 +97,8 @@ export default function DocForm() {
             <div className="row"><select value={f.party_id} onChange={(e) => setF({ ...f, party_id: e.target.value, place_of_supply: '' })}>
               <option value="">— Walk-in / cash —</option>{parties.map((p) => <option key={p.id} value={p.id}>{p.name}{p.gstin ? ` (${p.gstin})` : ''}</option>)}</select>
               <button type="button" className="btn" onClick={() => setAddParty(true)}>+ New</button></div></div>
-          <div><label className="f">Date</label><input type="date" required value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} /></div>
-          {cfg.payable ? <div><label className="f">Due date</label><input type="date" value={f.due_date || ''} onChange={(e) => setF({ ...f, due_date: e.target.value })} /></div> : <div />}
+          <div><label className="f">Date</label><DateInput required value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} /></div>
+          {cfg.payable ? <div><label className="f">Due date</label><DateInput min={f.date || undefined} value={f.due_date || ''} onChange={(e) => setF({ ...f, due_date: e.target.value })} /></div> : <div />}
           <div><label className="f">{cfg.label} number</label><input placeholder="Auto-generated" value={f.number} onChange={(e) => setF({ ...f, number: e.target.value })} /></div>
           <div style={{ gridColumn: 'span 2' }}><label className="f">Place of supply</label>
             <select value={pos || ''} onChange={(e) => setF({ ...f, place_of_supply: e.target.value })}><option value="">Select state</option>{STATES.map((s) => <option key={s}>{s}</option>)}</select></div>
@@ -98,7 +110,7 @@ export default function DocForm() {
         <table className="lines"><thead><tr><th style={{ minWidth: 150 }}>Item</th><th style={{ minWidth: 160 }}>Name / description</th><th>HSN/SAC</th><th className="num">Qty</th><th>Unit</th><th className="num">Rate ₹</th><th className="num">Disc %</th><th className="gst">GST %</th><th className="right">Amount</th><th /></tr></thead>
           <tbody>{lines.map((l, i) => (
             <tr key={i}>
-              <td><select value={l.item_id} onChange={(e) => pick(i, e.target.value)}><option value="">Custom</option>{items.map((it) => <option key={it.id} value={it.id}>{it.name}</option>)}</select></td>
+              <td><select value={l.item_id} onChange={(e) => pick(i, e.target.value)}><option value="">Custom</option>{canAddItem && <option value="__new">+ Add new item…</option>}{items.map((it) => <option key={it.id} value={it.id}>{it.name}</option>)}</select></td>
               <td><input required value={l.name} onChange={(e) => setLine(i, { name: e.target.value })} placeholder="Item name" />{stockWarn(l) && <div className="small" style={{ color: 'var(--warn)' }}>Only {items.find((x) => x.id === Number(l.item_id)).stock} in stock</div>}</td>
               <td><input style={{ width: 86 }} value={l.hsn} onChange={(e) => setLine(i, { hsn: e.target.value })} /></td>
               <td><input className="num" type="number" min="0" step="any" required value={l.qty} onChange={(e) => setLine(i, { qty: e.target.value })} /></td>
@@ -109,7 +121,10 @@ export default function DocForm() {
               <td className="right nowrap"><b>{inr(t.lines[i].total)}</b></td>
               <td><button type="button" className="btn sm ghost danger" aria-label="Remove line" disabled={lines.length === 1} onClick={() => setLines(lines.filter((_, k) => k !== i))}><Icon name="x" size={15} /></button></td>
             </tr>))}</tbody></table>
-        <button type="button" className="btn sm" style={{ margin: '8px 4px' }} onClick={() => setLines([...lines, blank()])}>+ Add line</button>
+        <div className="row wrap" style={{ margin: '8px 4px', gap: 8 }}>
+          <button type="button" className="btn sm" onClick={() => setLines([...lines, blank()])}>+ Add line</button>
+          {canAddItem && <button type="button" className="btn sm" onClick={() => setNewItemFor(-1)}><Icon name="plus" size={14} /> New item</button>}
+        </div>
       </div>
 
       <div className="grid g2">
@@ -126,6 +141,7 @@ export default function DocForm() {
           <div className="grand"><span>Total</span><span>{inr(t.total)}</span></div>
         </div>
       </div>
+      {newItemFor !== null && <ItemForm onClose={() => setNewItemFor(null)} onSaved={itemAdded} />}
       {addParty && <PartyForm type={cfg.party} party={!f.party_id && scanned?.party_name ? { name: scanned.party_name, gstin: scanned.party_gstin, state: scanned.party_state } : undefined} onClose={() => setAddParty(false)} onSaved={(p) => { setParties([...parties, p]); setF({ ...f, party_id: p.id, place_of_supply: '' }); setAddParty(false) }} />}
     </form>
   )

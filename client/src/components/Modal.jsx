@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { createPortal } from 'react-dom'
 import Icon from './Icon'
 
 // closable=false hides the cross and ignores Esc / backdrop clicks (used while a save is running or for the mandatory GST setup).
@@ -13,8 +14,10 @@ export default function Modal({ title, onClose, children, wide, closable = true 
     document.body.style.overflow = 'hidden'
     return () => { document.body.style.overflow = prev }
   }, [])
-  return (
-    <div className="modal-bg" onMouseDown={(e) => closable && e.target === e.currentTarget && onClose()}>
+  // Rendered on <body> and with submit events stopped here: a popup opened from inside a page <form> (e.g. "+ New customer" on an invoice)
+  // must not also submit that outer form.
+  return createPortal(
+    <div className="modal-bg" onSubmit={(e) => e.stopPropagation()} onMouseDown={(e) => closable && e.target === e.currentTarget && onClose()}>
       <div className={'modal' + (wide ? ' wide' : '')} role="dialog" aria-modal="true" aria-label={title}>
         <div className="modal-head">
           <h2>{title}</h2>
@@ -22,6 +25,7 @@ export default function Modal({ title, onClose, children, wide, closable = true 
         </div>
         {children}
       </div>
-    </div>
+    </div>,
+    document.body
   )
 }

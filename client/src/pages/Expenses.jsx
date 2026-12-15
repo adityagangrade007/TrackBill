@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import DateInput from '../components/DateInput'
 import { api } from '../api'
 import Modal from '../components/Modal'
 import DateRange from '../components/DateRange'
@@ -46,7 +47,7 @@ export default function Expenses() {
           <form className="grid g2" onSubmit={save}>
             {err && <div className="alert err" style={{ gridColumn: '1/-1' }}>{err}</div>}
             {scanWarn.length > 0 && <div className="alert info" style={{ gridColumn: '1/-1' }}><b>Filled from your scan.</b> Please check the values.{scanWarn.map((w, i) => <div key={i}>• {w}</div>)}</div>}
-            <div><label className="f">Date</label><input type="date" required value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} /></div>
+            <div><label className="f">Date</label><DateInput required value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} /></div>
             <div><label className="f">Category</label><select value={f.category} onChange={(e) => setF({ ...f, category: e.target.value })}>{CATS.map((c) => <option key={c}>{c}</option>)}</select></div>
             <div><label className="f">Total amount (₹)</label><input type="number" min="0.01" step="0.01" required autoFocus value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} /></div>
             <div><label className="f">of which GST (₹)</label><input type="number" min="0" step="0.01" value={f.gst_amount} onChange={(e) => setF({ ...f, gst_amount: e.target.value })} /></div>

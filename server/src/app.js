@@ -819,6 +819,8 @@ app.post('/api/documents/:id/payments', wrap(async (req) => {
   if (!DOC_TYPES[d.type].payable) throw bad('Payments apply to invoices and purchase bills only');
   const amount = r2(req.body.amount);
   if (!(amount > 0)) throw bad('Enter a valid amount');
+  if (req.body.date && !/^\d{4}-\d{2}-\d{2}$/.test(req.body.date)) throw bad('Enter a valid payment date');
+  if (req.body.date && req.body.date < localToday()) throw bad('Payment date cannot be in the past');
   if (amount > r2(d.total - d.paid) + 0.005) throw bad(`Amount exceeds balance of ${r2(d.total - d.paid)}`);
   await tx(async () => {
     await db.prepare('INSERT INTO payments(user_id,document_id,date,amount,mode,reference,notes) VALUES(?,?,?,?,?,?,?)')

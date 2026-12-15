@@ -699,3 +699,15 @@ test('item overview: stock, sold/bought totals and the documents it appears on',
   const o = await setup();
   assert.equal((await call('GET', `/items/${c.item.id}/overview`, { token: o.token })).status, 404);
 });
+
+test('payment date cannot be in the past', async () => {
+  const c = await setup();
+  const d = (await inv(c)).body;
+  const ist = (days) => new Date(Date.now() + 5.5 * 3600e3 + days * 864e5).toISOString().slice(0, 10);
+  const pay = (date) => call('POST', `/documents/${d.id}/payments`, { token: c.token, body: { amount: 10, mode: 'Cash', date } });
+  const old = await pay(ist(-1));
+  assert.equal(old.status, 400);
+  assert.match(old.body.error, /past/i);
+  assert.equal((await pay(ist(0))).status, 200);
+  assert.equal((await pay(ist(2))).status, 200);
+});

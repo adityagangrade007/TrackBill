@@ -18,7 +18,7 @@ const ACTIONS = {
   einvoice: ['E-invoice', ''], eway: ['E-way bill', ''], import: ['Imported', 'converted'], password: ['Password changed', ''],
 }
 const entityName = (e) => DOCS[e]?.label || OTHER[e] || (e ? e[0].toUpperCase() + e.slice(1) : '')
-const when = (iso) => new Date(iso).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+const when = (iso) => { const d = new Date(iso), p = (n) => String(n).padStart(2, '0'); return `${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()}, ${p(d.getHours())}:${p(d.getMinutes())}` }
 
 export default function Activity() {
   const [q, setQ] = useState(''), [entity, setEntity] = useState(''), [actor, setActor] = useState(''), [action, setAction] = useState('')

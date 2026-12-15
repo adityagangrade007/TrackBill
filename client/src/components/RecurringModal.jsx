@@ -1,7 +1,8 @@
 import { useState } from 'react'
+import DateInput from './DateInput'
 import { api } from '../api'
 import Modal from './Modal'
-import { FREQ } from '../util'
+import { FREQ, today } from '../util'
 
 const plus = (date, freq) => {
   const d = new Date(date + 'T00:00:00Z')
@@ -27,8 +28,8 @@ export default function RecurringModal({ d, onClose, onDone }) {
         <p className="muted small" style={{ gridColumn: '1/-1', margin: '-6px 0 0' }}>A new invoice with the same customer and items is created automatically on each date. It is saved as unpaid, and you can find it in your invoices and the Activity log.</p>
         <div style={{ gridColumn: '1/-1' }}><label className="f">Name</label><input value={f.name} onChange={set('name')} placeholder="e.g. Office rent – Metro Stores" /></div>
         <div><label className="f">Repeat</label><select value={f.frequency} onChange={(e) => setF({ ...f, frequency: e.target.value, next_date: plus(d.date, e.target.value) })}>{Object.entries(FREQ).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></div>
-        <div><label className="f">Next invoice on</label><input type="date" required value={f.next_date} onChange={set('next_date')} /></div>
-        <div><label className="f">Stop after (optional)</label><input type="date" value={f.end_date} min={f.next_date} onChange={set('end_date')} /></div>
+        <div><label className="f">Next invoice on</label><DateInput required min={today()} value={f.next_date} onChange={set('next_date')} /></div>
+        <div><label className="f">Stop after (optional)</label><DateInput value={f.end_date} min={f.next_date} onChange={set('end_date')} /></div>
         <div><label className="f">Payment due after (days)</label><input type="number" min="0" max="365" value={f.due_days} onChange={set('due_days')} placeholder="none" /></div>
         <div className="row" style={{ gridColumn: '1/-1', justifyContent: 'flex-end' }}><button type="button" className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={busy}>Start repeating</button></div>
       </form>

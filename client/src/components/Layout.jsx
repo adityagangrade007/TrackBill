@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useState } from 'react'
+import { Children, Suspense, useEffect, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import { useAuth } from '../auth'
 import Logo from './Logo'
@@ -11,11 +11,18 @@ import Icon from './Icon'
 import { DOCS, DOC_ICON, can } from '../util'
 import { applyTheme, clearTheme } from '../theme'
 
-const Item = ({ to, children, end }) => <NavLink to={to} end={end}>{children}</NavLink>
+// Text is wrapped so the collapsed (icons-only) sidebar can hide it; the label stays available as a tooltip.
+const Item = ({ to, children, end }) => {
+  const label = Children.toArray(children).filter((c) => typeof c === 'string').join('').trim()
+  return <NavLink to={to} end={end} title={label}>{Children.map(children, (c) => (typeof c === 'string' ? (c.trim() ? <span className="lbl">{c.trim()}</span> : null) : c))}</NavLink>
+}
+const KEY = 'tb_side_collapsed'
 
 export default function Layout() {
   const { me, logout } = useAuth()
   const [open, setOpen] = useState(false)
+  const [collapsed, setCollapsed] = useState(() => { try { return localStorage.getItem(KEY) === '1' } catch { return false } })
+  const toggleSide = () => setCollapsed((c) => { try { localStorage.setItem(KEY, c ? '0' : '1') } catch { /* ignore */ } return !c })
   const loc = useLocation()
   useEffect(() => { prefetchScreens() }, [])
   useEffect(() => { applyTheme(); return clearTheme }, []) // the chosen theme only applies inside the app, not on the landing and login pages
@@ -29,11 +36,14 @@ export default function Layout() {
   if (!me) return <div className="empty">Loading…</div>
   const docLinks = (side) => Object.entries(DOCS).filter(([, d]) => d.side === side).map(([k, d]) => <Item key={k} to={`/app/d/${k}`}><Icon name={DOC_ICON[k]} /> {d.plural}</Item>)
   return (
-    <div className="shell" onClick={() => open && setOpen(false)}>
+    <div className={'shell' + (collapsed ? ' collapsed' : '')} onClick={() => open && setOpen(false)}>
       {open && <div className="sidebg noprint" aria-hidden="true" />}
       <aside className={'side' + (open ? ' open' : '')}>
         <button type="button" className="side-x" aria-label="Close menu" onClick={(e) => { e.stopPropagation(); setOpen(false) }}><Icon name="x" size={18} /></button>
-        <Link to={role === 'sales' ? '/app/customers' : '/app'} className="logo" title="Go to dashboard">{me.company.logo ? <><img className="biz" src={me.company.logo} alt="" /><span className="nm">{me.company.name || 'TrackBill'}</span></> : <><Logo /> TrackBill</>}</Link>
+        <div className="side-head">
+          <button type="button" className="side-toggle" onClick={toggleSide} aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}><Icon name="menu" size={19} /></button>
+          <Link to={role === 'sales' ? '/app/customers' : '/app'} className="logo" title="Go to dashboard">{me.company.logo ? <><img className="biz" src={me.company.logo} alt="" /><span className="nm">{me.company.name || 'TrackBill'}</span></> : <><Logo /><span className="nm">TrackBill</span></>}</Link>
+        </div>
         {me.user.superadmin ? (
           <>
             <h6>Platform</h6>

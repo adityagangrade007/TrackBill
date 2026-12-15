@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import DateInput from '../components/DateInput'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api } from '../api'
 import Modal from '../components/Modal'
@@ -97,7 +98,7 @@ export default function DocView() {
         <Modal title="Record payment" onClose={() => setPay(null)}>
           <form className="grid g2" onSubmit={async (e) => { e.preventDefault(); if (await run(() => api.post(`/documents/${id}/payments`, pay), 'Payment recorded.')) setPay(null) }}>
             <div><label className="f">Amount (₹) — balance {inr(balance)}</label><input type="number" step="0.01" min="0.01" max={balance} required autoFocus value={pay.amount} onChange={(e) => setPay({ ...pay, amount: e.target.value })} /></div>
-            <div><label className="f">Date</label><input type="date" required value={pay.date} onChange={(e) => setPay({ ...pay, date: e.target.value })} /></div>
+            <div><label className="f">Date</label><DateInput required min={today()} value={pay.date} onChange={(e) => setPay({ ...pay, date: e.target.value })} /></div>
             <div><label className="f">Mode</label><select value={pay.mode} onChange={(e) => setPay({ ...pay, mode: e.target.value })}>{PAY_MODES.map((m) => <option key={m}>{m}</option>)}</select></div>
             <div><label className="f">Reference / UTR</label><input value={pay.reference} onChange={(e) => setPay({ ...pay, reference: e.target.value })} /></div>
             <div className="row" style={{ gridColumn: '1/-1', justifyContent: 'flex-end' }}><button type="button" className="btn" onClick={() => setPay(null)}>Cancel</button><button className="btn primary">Save payment</button></div>
