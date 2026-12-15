@@ -189,7 +189,7 @@ html[data-theme="dark"] .alert[style]{color:inherit}
 .theme-card .tick{position:absolute;top:8px;right:8px;width:20px;height:20px;border-radius:50%;background:var(--brand);color:#fff;display:grid;place-items:center}
 .logo-box{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
 .logo-box .lg{width:140px;height:72px;border:1px dashed var(--line);border-radius:10px;display:grid;place-items:center;background:var(--surface2);overflow:hidden}
-.logo-box .lg img{max-width:100%;max-height:100%;object-fit:contain}
+.logo-box .lg img{max-width:128px;max-height:62px;object-fit:contain}
 .side .logo img.biz{max-height:34px;max-width:160px;object-fit:contain;border-radius:6px;background:#fff;padding:2px}
 .side .logo span.nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:140px}
 input[type=color]{padding:2px;height:40px;width:64px;cursor:pointer}
@@ -240,3 +240,5 @@ input[type=color]{padding:2px;height:40px;width:64px;cursor:pointer}
 .toast{display:flex;align-items:center;gap:10px;background:var(--ink);color:var(--surface);padding:10px 8px 10px 14px;border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.25);font-size:13.5px;animation:tin .2s ease}
 .toast span{flex:1;min-width:0;overflow-wrap:anywhere}.toast .xbtn{background:rgba(255,255,255,.15);color:inherit;width:26px;height:26px}.toast .xbtn:hover{background:rgba(255,255,255,.3);color:inherit}
 @keyframes tin{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.paper img.stamp{display:block;margin:8px 0 6px auto;max-height:100px;max-width:200px;object-fit:contain}
+.paper h2.doctitle{text-align:center;margin:0 0 18px;font-size:26px}

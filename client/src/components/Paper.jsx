@@ -73,6 +73,14 @@ export default function Paper({ d, cfg, co, balance }) {
   const taxed = d.cgst + d.sgst + d.igst > 0 || d.items.some((l) => l.tax > 0);
   return (
     <div className="paper">
+      <h2 className="doctitle">
+        {(d.type === "invoice" && co.gst_scheme === "composition"
+          ? "Bill of Supply"
+          : d.type === "invoice" && co.gst_scheme === "nongst"
+            ? "Invoice"
+            : cfg.title
+        ).toUpperCase()}
+      </h2>
       <div className="row between" style={{ alignItems: "flex-start" }}>
         <div>
           {co.logo && (
@@ -88,15 +96,7 @@ export default function Paper({ d, cfg, co, balance }) {
               }}
             />
           )}
-          <h2>
-            {(d.type === "invoice" && co.gst_scheme === "composition"
-              ? "Bill of Supply"
-              : d.type === "invoice" && co.gst_scheme === "nongst"
-                ? "Invoice"
-                : cfg.title
-            ).toUpperCase()}
-          </h2>
-          <div style={{ marginTop: 10 }}>
+          <div>
             <b style={{ fontSize: 17 }}>{co.name}</b>
             <div className="small muted">
               {[co.address, co.city, co.state, co.pincode]
@@ -299,9 +299,15 @@ export default function Paper({ d, cfg, co, balance }) {
       )}
       <div className="right small muted" style={{ marginTop: 40 }}>
         For <b>{co.name}</b>
-        <br />
-        <br />
-        Authorised signatory
+        {co.stamp ? (
+          <img className="stamp" src={co.stamp} alt="Company stamp" />
+        ) : (
+          <>
+            <br />
+            <br />
+          </>
+        )}
+        <div>Authorised signatory</div>
       </div>
     </div>
   );

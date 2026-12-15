@@ -141,6 +141,7 @@ const MIGRATIONS = [
   "ALTER TABLE companies ADD COLUMN gst_scheme TEXT DEFAULT ''",
   "ALTER TABLE companies ADD COLUMN logo TEXT DEFAULT ''",
   "ALTER TABLE companies ADD COLUMN upi_id TEXT DEFAULT ''",
+  "ALTER TABLE companies ADD COLUMN stamp TEXT DEFAULT ''",
 ];
 
 if (!remote && dbFile !== ':memory:') await client.execute('PRAGMA journal_mode = WAL');

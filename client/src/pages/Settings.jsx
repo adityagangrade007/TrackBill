@@ -10,7 +10,7 @@ import { DEFAULT_PREFIX, DOCS, STATES, fiscalYear, validGstin } from '../util'
 const SCHEMES = { gst: 'GST registered', composition: 'Composition scheme', nongst: 'Non-GST' }
 
 // Shrinks an uploaded picture so the logo stays small in the database and sharp enough on paper.
-function fitLogo(file) {
+function fitLogo(file, max = 400) {
   return new Promise((resolve, reject) => {
     if (!/^image\/(png|jpe?g|svg\+xml|webp)$/.test(file.type)) return reject(new Error('Use a PNG, JPG, WebP or SVG image'))
     if (file.size > 3_000_000) return reject(new Error('Image is too large (max 3 MB)'))
@@ -21,7 +21,7 @@ function fitLogo(file) {
       const img = new Image()
       img.onerror = () => reject(new Error('That file is not a valid image'))
       img.onload = () => {
-        const k = Math.min(1, 400 / Math.max(img.width, img.height)), c = document.createElement('canvas')
+        const k = Math.min(1, max / Math.max(img.width, img.height)), c = document.createElement('canvas')
         c.width = Math.max(1, Math.round(img.width * k)); c.height = Math.max(1, Math.round(img.height * k))
         c.getContext('2d').drawImage(img, 0, 0, c.width, c.height)
         resolve(c.toDataURL('image/png'))
@@ -47,6 +47,15 @@ function Appearance() {
     const file = e.target.files[0]; e.target.value = ''
     if (!file) return
     try { await saveLogo(await fitLogo(file)) } catch (x) { setErr(x.message); setMsg('') }
+  }
+  const saveStamp = async (stamp) => {
+    setMsg(''); setErr(''); setBusy(true)
+    try { await api.put('/company', { ...me.company, stamp }); await refresh(); setMsg(stamp ? 'Stamp saved. It now appears on every invoice and other document.' : 'Stamp removed.') } catch (x) { setErr(x.message) } finally { setBusy(false) }
+  }
+  const uploadStamp = async (e) => {
+    const file = e.target.files[0]; e.target.value = ''
+    if (!file) return
+    try { await saveStamp(await fitLogo(file, 320)) } catch (x) { setErr(x.message); setMsg('') }
   }
   return (
     <div className="grid" style={{ maxWidth: 900 }}>
@@ -82,6 +91,21 @@ function Appearance() {
               <div className="small muted mt" style={{ marginBottom: 0 }}>PNG, JPG, WebP or SVG. A square or wide logo on a plain background works best. It replaces the TrackBill mark in the menu and appears on your invoices.</div>
             </div>
           ) : <div className="small muted">Only the owner or an admin can change the logo.</div>}
+        </div>
+      </div>
+      <div className="card">
+        <h3>Company stamp</h3>
+        <div className="logo-box">
+          <div className="lg" style={{ background: '#fff' }}>{me.company.stamp ? <img src={me.company.stamp} alt="Company stamp" /> : <span className="muted small">No stamp yet</span>}</div>
+          {manages ? (
+            <div>
+              <div className="row wrap">
+                <label className={'btn' + (busy ? ' disabled' : '')} style={{ cursor: 'pointer' }}><Icon name="upload" /> {me.company.stamp ? 'Change stamp' : 'Upload stamp'}<input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" hidden onChange={uploadStamp} disabled={busy} /></label>
+                {me.company.stamp && <button type="button" className="btn danger" disabled={busy} onClick={() => saveStamp('')}>Remove</button>}
+              </div>
+              <div className="small muted mt" style={{ marginBottom: 0 }}>Your seal or signature stamp. It is printed above “Authorised signatory” on every invoice, quotation and other document, including shared links and PDFs. A PNG with a transparent background looks best.</div>
+            </div>
+          ) : <div className="small muted">Only the owner or an admin can change the stamp.</div>}
         </div>
       </div>
     </div>

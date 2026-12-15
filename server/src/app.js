@@ -104,7 +104,7 @@ app.get('/api/public/:token', wrap(async (req) => {
   d.payments = [];
   const { user_id, ...rest } = d;
   const co = await company(user_id);
-  return { ...rest, user_id: undefined, company: { name: co.name, gstin: co.gstin, address: co.address, city: co.city, state: co.state, pincode: co.pincode, phone: co.phone, email: co.email, bank_details: co.bank_details, logo: co.logo, gst_scheme: co.gst_scheme, upi_id: co.upi_id } };
+  return { ...rest, user_id: undefined, company: { name: co.name, gstin: co.gstin, address: co.address, city: co.city, state: co.state, pincode: co.pincode, phone: co.phone, email: co.email, bank_details: co.bank_details, logo: co.logo, gst_scheme: co.gst_scheme, upi_id: co.upi_id, stamp: co.stamp } };
 }));
 
 // Short-lived cache of the logged-in user's row, so most requests need no user lookup.
@@ -241,6 +241,8 @@ app.put('/api/company', wrap(async (req) => {
   if (b.upi_id && !/^[A-Za-z0-9._-]{2,256}@[A-Za-z][A-Za-z0-9.-]{1,63}$/.test(String(b.upi_id).trim())) throw bad('UPI ID looks invalid (example: name@okhdfcbank)');
   b.upi_id = String(b.upi_id || '').trim();
   if (String(b.logo || '').length > 600000) throw bad('Logo is too large (max ~400 KB)');
+  if (b.stamp !== undefined && !/^(data:image\/(png|jpeg|webp|svg\+xml);base64,|$)/.test(String(b.stamp))) throw bad('Stamp must be a PNG, JPG, WebP or SVG image');
+  if (String(b.stamp || '').length > 600000) throw bad('Stamp image is too large (max ~400 KB)');
   if (b.gst_scheme && b.gst_scheme !== 'nongst' && b.gstin && !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(String(b.gstin).toUpperCase())) throw bad('GSTIN is invalid');
   const clean = {};
   for (const [type, v] of Object.entries(b.doc_settings || {})) {
@@ -254,6 +256,7 @@ app.put('/api/company', wrap(async (req) => {
     clean[type] = { prefix, next, due_days: due, terms: String(v.terms || '') };
   }
   await db.prepare(`UPDATE companies SET ${f.map((k) => k + '=?').join(',')}, doc_settings=? WHERE user_id=?`).run(...f.map((k) => String(b[k] ?? '')), JSON.stringify(clean), req.uid);
+  if (b.stamp !== undefined) await db.prepare('UPDATE companies SET stamp=? WHERE user_id=?').run(String(b.stamp), req.uid); // only when sent, so an older page cannot wipe it
   return await db.prepare('SELECT * FROM companies WHERE user_id=?').get(req.uid);
 }));
 

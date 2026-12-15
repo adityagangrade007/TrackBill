@@ -779,3 +779,21 @@ test('push: key, subscribe validation, per-device unsubscribe, and the daily dig
   const at = (await call('POST', '/auth/login', { body: { email: acc.body.email, password: 'secret123' } })).body.token;
   assert.equal((await call('POST', '/push/subscribe', { token: at, body: sub })).status, 200);
 });
+
+test('company stamp: saved, validated, kept by older saves, and included on shared documents', async () => {
+  const c = await setup();
+  const co = (await call('GET', '/me', { token: c.token })).body.company;
+  const png = 'data:image/png;base64,iVBORw0KGgo=';
+  assert.equal((await call('PUT', '/company', { token: c.token, body: { ...co, stamp: 'javascript:alert(1)' } })).status, 400);
+  assert.equal((await call('PUT', '/company', { token: c.token, body: { ...co, stamp: 'data:image/png;base64,' + 'A'.repeat(700000) } })).status, 400);
+  assert.equal((await call('PUT', '/company', { token: c.token, body: { ...co, stamp: png } })).body.stamp, png);
+  // saving other details without sending a stamp leaves it alone
+  const { stamp: _s, ...noStamp } = co;
+  await call('PUT', '/company', { token: c.token, body: { ...noStamp, name: 'Renamed Co' } });
+  assert.equal((await call('GET', '/me', { token: c.token })).body.company.stamp, png);
+  const d = (await inv(c)).body;
+  const share = (await call('POST', `/documents/${d.id}/share`, { token: c.token })).body;
+  const pub = await call('GET', `/public/${share.token || String(share.url || '').split('/').pop()}`);
+  assert.equal(pub.body.company.stamp, png);
+  assert.equal((await call('PUT', '/company', { token: c.token, body: { ...co, stamp: '' } })).body.stamp, '');
+});
