@@ -1045,6 +1045,7 @@ if (fs.existsSync(path.join(dist, 'index.html'))) {
   // Hashed files under /assets never change, so browsers may cache them for a year; index.html must always be re-checked.
   app.use(express.static(dist, {
     index: false,
+    dotfiles: 'allow', // needed for /.well-known/assetlinks.json (Android app verification)
     setHeaders: (res, file) => {
       res.setHeader('Cache-Control', file.includes(`${path.sep}assets${path.sep}`) ? 'public, max-age=31536000, immutable' : 'no-cache');
     },

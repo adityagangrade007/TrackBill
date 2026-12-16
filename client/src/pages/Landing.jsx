@@ -2,6 +2,7 @@ import { Link } from "react-router-dom";
 import { getToken } from "../api";
 import Icon from "../components/Icon";
 import Logo from "../components/Logo";
+import GetApp from "../components/GetApp";
 
 const YEAR = new Date().getFullYear();
 
@@ -143,6 +144,7 @@ export default function Landing() {
                 See features
               </a>
             </div>
+            <GetApp />
             <div className="chips">
               <span>GST invoices</span>
               <span>Inventory</span>
