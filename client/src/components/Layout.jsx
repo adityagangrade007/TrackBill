@@ -73,6 +73,7 @@ export default function Layout() {
         {role !== 'staff' && role !== 'sales' && <Item to="/app/expenses"><Icon name="receipt" /> Expenses</Item>}
         {role !== 'sales' && <Item to="/app/payments"><Icon name="wallet" /> Payments</Item>}
         {role !== 'staff' && role !== 'sales' && <Item to="/app/reports"><Icon name="chart" /> Reports</Item>}
+        {role !== 'staff' && role !== 'sales' && <Item to="/app/accounting"><Icon name="book" /> Accounting</Item>}
           </>
         )}
         <h6>Account</h6>

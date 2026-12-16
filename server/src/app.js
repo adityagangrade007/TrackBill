@@ -17,6 +17,7 @@ import { buildNotifications, publicNotifications } from './notifications.js';
 import { subscribe } from './realtime.js';
 import { pushReady, removeSubscription, runDigest, saveSubscription, sendTest } from './push.js';
 import { DOC_TYPES, computeTotals, fiscalYear, r2 } from './gst.js';
+import * as books from './accounting.js';
 
 if (process.env.NODE_ENV === 'production' && !process.env.JWT_SECRET) throw new Error('JWT_SECRET must be set in production');
 const SECRET = process.env.JWT_SECRET || 'trackbill-dev-secret-change-me';
@@ -157,7 +158,7 @@ function allowed(role, method, path) {
   if (path.startsWith('/users') || path.startsWith('/company') && write) return false;
   if (role === 'accountant') return !write || /^\/documents\/\d+\/payments$/.test(path) || path.startsWith('/payments/') || path.startsWith('/expenses');
   // staff
-  if ((path.startsWith('/reports') && path !== '/reports/dashboard') || path.startsWith('/expenses') || path.startsWith('/export')) return false;
+  if ((path.startsWith('/reports') && path !== '/reports/dashboard') || path.startsWith('/accounting') || path.startsWith('/expenses') || path.startsWith('/export')) return false;
   if (method === 'DELETE') return false;
   return true;
 }
@@ -995,6 +996,25 @@ app.get('/api/reports/outstanding', wrap(async (req) => {
 }));
 
 app.get('/api/reports/stock', wrap(async (req) => await db.prepare('SELECT id,name,hsn,unit,stock,min_stock,purchase_price,sale_price,track_stock, stock*purchase_price value FROM items WHERE user_id=? ORDER BY name').all(req.uid)));
+
+// Books of accounts (read-only). Same permissions as reports: owner, admin and accountant.
+const bookRange = (req) => {
+  const { from, to } = range(req);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) throw bad('Dates must look like 2026-04-01');
+  if (from > to) throw bad('"From" date must not be after "to" date');
+  return { from, to };
+};
+const bookItem = (req) => (req.query.item_id ? Number(req.query.item_id) || 0 : 0);
+const bookSide = (req) => (req.query.side === 'purchase' ? 'purchase' : 'sales');
+app.get('/api/accounting/cash-book', wrap(async (req) => books.cashBook(db, req.uid, { ...bookRange(req), scope: req.query.scope })));
+app.get('/api/accounting/stock-ledger', wrap(async (req) => books.stockLedger(db, req.uid, { ...bookRange(req), item_id: bookItem(req) })));
+app.get('/api/accounting/amount-ledger', wrap(async (req) => books.amountLedger(db, req.uid, { ...bookRange(req), item_id: bookItem(req) })));
+app.get('/api/accounting/low-stock', wrap(async (req) => books.lowStock(db, req.uid)));
+app.get('/api/accounting/profit-loss', wrap(async (req) => books.profitLoss(db, req.uid, bookRange(req))));
+app.get('/api/accounting/inventory', wrap(async (req) => books.inventoryBook(db, req.uid, bookRange(req))));
+app.get('/api/accounting/journal', wrap(async (req) => books.journal(db, req.uid, { ...bookRange(req), side: bookSide(req) })));
+app.get('/api/accounting/party-outstanding', wrap(async (req) => books.partyOutstanding(db, req.uid, { side: bookSide(req) }, localToday())));
+app.get('/api/accounting/open-documents', wrap(async (req) => books.openDocuments(db, req.uid, { side: bookSide(req) }, localToday())));
 
 const csvCell = (v) => { let t = String(v ?? ''); if (/^[=+\-@]/.test(t)) t = "'" + t; return `"${t.replace(/"/g, '""')}"`; };
 const EXPORTS = {

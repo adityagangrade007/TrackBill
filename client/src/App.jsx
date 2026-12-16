@@ -18,6 +18,7 @@ const Expenses = lazy(() => import('./pages/Expenses'))
 const Statement = lazy(() => import('./pages/Statement'))
 const Payments = lazy(() => import('./pages/Payments'))
 const Reports = lazy(() => import('./pages/Reports'))
+const Accounting = lazy(() => import('./pages/Accounting'))
 const PublicDoc = lazy(() => import('./pages/PublicDoc'))
 const Admin = lazy(() => import('./pages/Admin'))
 const PartyDetail = lazy(() => import('./pages/PartyDetail'))
@@ -91,6 +92,7 @@ export default function App() {
           <Route path="expenses" element={nonSales(<Expenses />)} />
           <Route path="payments" element={nonSales(<Payments />)} />
           <Route path="reports" element={nonSales(<Reports />)} />
+          <Route path="accounting" element={nonSales(<Accounting />)} />
           <Route path="recurring" element={me && !me.user.superadmin && ['owner', 'admin'].includes(me.user.role) ? <Recurring /> : <Navigate to="/app" replace />} />
           <Route path="activity" element={me && !me.user.superadmin && ['owner', 'admin'].includes(me.user.role) ? <Activity /> : <Navigate to="/app" replace />} />
           <Route path="settings" element={<Settings />} />

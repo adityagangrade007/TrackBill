@@ -4,6 +4,7 @@ import { useAuth } from "../auth";
 import Icon from "../components/Icon";
 import PasswordInput from "../components/PasswordInput";
 import Logo from "../components/Logo";
+import GetApp from "../components/GetApp";
 
 function Shell({ title, sub, children, foot }) {
   return (
@@ -41,6 +42,7 @@ function Shell({ title, sub, children, foot }) {
           <p className="muted mb">{sub}</p>
           {children}
           <p className="muted center mt">{foot}</p>
+          <GetApp center />
         </div>
       </div>
     </div>

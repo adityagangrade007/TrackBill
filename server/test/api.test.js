@@ -797,3 +797,47 @@ test('company stamp: saved, validated, kept by older saves, and included on shar
   assert.equal(pub.body.company.stamp, png);
   assert.equal((await call('PUT', '/company', { token: c.token, body: { ...co, stamp: '' } })).body.stamp, '');
 });
+
+test('accounting books: stock ledger, inventory, P&L, cash book, journals, outstanding, low stock and permissions', async () => {
+  const c = await setup(); // Widget: stock 10, cost 60
+  const vendor = (await call('POST', '/parties', { token: c.token, body: { type: 'vendor', name: 'Supplier', state: 'Karnataka' } })).body;
+  await call('POST', '/documents', { token: c.token, body: { type: 'purchase_bill', party_id: vendor.id, items: [{ item_id: c.item.id, name: 'Widget', qty: 5, rate: 60, gst_rate: 18 }] } }); // stock 15
+  const d = (await inv(c, 4)).body; // taxable 400, total 472, stock 11
+  await call('POST', `/documents/${d.id}/payments`, { token: c.token, body: { amount: 100, mode: 'Cash' } });
+  await call('POST', '/expenses', { token: c.token, body: { amount: 50, mode: 'Cash', category: 'Tea' } });
+  await call('POST', '/items', { token: c.token, body: { name: 'Scarce', purchase_price: 10, stock: 1, min_stock: 5 } });
+  const q = '?from=2000-01-01&to=2099-12-31';
+  const led = (await call('GET', `/accounting/stock-ledger${q}&item_id=${c.item.id}`, { token: c.token })).body;
+  assert.equal(led.item.opening, 10); assert.equal(led.item.closing, 11);
+  assert.deepEqual(led.rows.map((r) => [r.in_qty, r.out_qty, r.balance]), [[5, 0, 15], [0, 4, 11]]);
+  const inventory = (await call('GET', `/accounting/inventory${q}`, { token: c.token })).body;
+  const w = inventory.rows.find((r) => r.id === c.item.id);
+  assert.equal(w.closing_value, 660); assert.equal(w.opening_value, 600);
+  const pl = (await call('GET', `/accounting/profit-loss${q}`, { token: c.token })).body;
+  assert.equal(pl.netSales, 400); assert.equal(pl.netPurchases, 300);
+  assert.equal(pl.cogs, 240); assert.equal(pl.grossProfit, 160); // opening 600 + purchases 300 − closing 660 (the other item's 10 nets out)
+  assert.equal(pl.totalExpenses, 50);
+  assert.equal(pl.netProfit, Math.round((pl.grossProfit - 50) * 100) / 100);
+  const cash = (await call('GET', `/accounting/cash-book${q}`, { token: c.token })).body;
+  assert.equal(cash.receipts, 100); assert.equal(cash.payments, 50); assert.equal(cash.closing, 50);
+  assert.equal(cash.petty[0].category, 'Tea');
+  const sj = (await call('GET', `/accounting/journal${q}&side=sales`, { token: c.token })).body;
+  assert.equal(sj.totals.total, 472);
+  const pj = (await call('GET', `/accounting/journal${q}&side=purchase`, { token: c.token })).body;
+  assert.equal(pj.rows.length, 1);
+  const out = (await call('GET', '/accounting/party-outstanding', { token: c.token })).body;
+  assert.equal(out.rows[0].party_name, 'Cust'); assert.equal(out.rows[0].balance, 372); assert.equal(out.total, 372);
+  const open = (await call('GET', '/accounting/open-documents?side=purchase', { token: c.token })).body;
+  assert.equal(open.rows.length, 1);
+  const amt = (await call('GET', `/accounting/amount-ledger${q}`, { token: c.token })).body.summary.find((s) => s.name === 'Widget');
+  assert.equal(amt.sold_amount, 400); assert.equal(amt.bought_amount, 300);
+  const low = (await call('GET', '/accounting/low-stock', { token: c.token })).body;
+  assert.deepEqual(low.map((x) => x.name), ['Scarce']); assert.equal(low[0].shortfall, 4);
+  assert.equal((await call('GET', '/accounting/profit-loss?from=bad&to=2099-01-01', { token: c.token })).status, 400);
+  const staff = await call('POST', '/users', { token: c.token, body: { name: 'S', email: `acc${Date.now()}@t.in`, password: 'secret123', role: 'staff' } });
+  const st = (await call('POST', '/auth/login', { body: { email: staff.body.email, password: 'secret123' } })).body.token;
+  assert.equal((await call('GET', '/accounting/profit-loss', { token: st })).status, 403);
+  const acc = await call('POST', '/users', { token: c.token, body: { name: 'A', email: `acct${Date.now()}@t.in`, password: 'secret123', role: 'accountant' } });
+  const at = (await call('POST', '/auth/login', { body: { email: acc.body.email, password: 'secret123' } })).body.token;
+  assert.equal((await call('GET', `/accounting/profit-loss${q}`, { token: at })).status, 200);
+});
