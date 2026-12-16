@@ -2,14 +2,13 @@ import { useState } from 'react'
 import Icon from './Icon'
 import { useApi } from '../useApi'
 import { inr } from '../util'
+import { saveBlob } from '../native'
 
 const thisMonth = new Date().toISOString().slice(0, 7)
 const prevMonth = () => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}` }
 
 function saveJson(name, obj) {
-  const a = document.createElement('a')
-  a.href = URL.createObjectURL(new Blob([JSON.stringify(obj, null, 2)], { type: 'application/json' }))
-  a.download = name; a.click(); URL.revokeObjectURL(a.href)
+  saveBlob(new Blob([JSON.stringify(obj, null, 2)], { type: 'application/json' }), name)
 }
 const Warnings = ({ list }) => list.length > 0 && <div className="alert err" style={{ margin: '12px 20px' }}><b>Check before filing</b><ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>{list.map((w) => <li key={w}>{w}</li>)}</ul></div>
 

@@ -10,6 +10,7 @@ import ShareModal from '../components/ShareModal'
 import { useAuth } from '../auth'
 import { usePaged, useDebounced } from '../useApi'
 import { DOCS, PAY_MODES, can, fmtDate, inr, today } from '../util'
+import { printPage } from '../native'
 
 // Left-hand list of the same kind of document, so you can jump between them without going back to the list.
 function DocRail({ type, cfg, current, stamp }) {
@@ -59,7 +60,7 @@ export default function DocView() {
       <div className="pagehead noprint">
         <div><Link to={`/app/d/${type}`} className="small"><Icon name="left" size={14} /> {cfg.plural}</Link><h1>{d.number}</h1></div>
         <div className="row wrap">
-          <button className="btn" onClick={() => window.print()}><Icon name="printer" /> Print / PDF</button>
+          <button className="btn" onClick={() => printPage()}><Icon name="printer" /> Print / PDF</button>
           {can(role, 'writeDoc') && <button className="btn" onClick={() => setShare(true)}><Icon name="share" /> Share</button>}
           {cfg.payable && cfg.party === 'customer' && balance > 0.005 && can(role, 'writeDoc') && <button className="btn" onClick={() => setRemind(true)}><Icon name="bell" /> Remind</button>}
           {cfg.payable && balance > 0.005 && can(role, 'recordPayment') && <button className="btn primary" onClick={() => setPay({ amount: balance, date: today(), mode: 'Cash', reference: '' })}>Record payment</button>}

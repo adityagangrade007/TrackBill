@@ -8,6 +8,7 @@ import DateRange from '../components/DateRange'
 import { makeRange } from '../dateRange'
 import { useAuth } from '../auth'
 import { can, fmtDate, inr } from '../util'
+import { saveBlob } from '../native'
 
 const TABS = [['gst', 'GST summary'], ['returns', 'GSTR-1 & 3B'], ['sales', 'Sales'], ['purchase', 'Purchases'], ['recv', 'Receivables'], ['pay', 'Payables'], ['stock', 'Stock'], ['export', 'Export data']]
 const todayStr = () => new Date().toISOString().slice(0, 10)
@@ -52,7 +53,7 @@ export default function Reports() {
     try {
       const res = await fetch(`${BASE}/export/${kind}`, { headers: { Authorization: `Bearer ${getToken()}` } })
       if (!res.ok) throw new Error((await res.json()).error || 'Export failed')
-      const a = document.createElement('a'); a.href = URL.createObjectURL(await res.blob()); a.download = kind === 'backup' ? `trackbill-backup-${todayStr()}.json` : `trackbill-${kind}.csv`; a.click()
+      await saveBlob(await res.blob(), kind === 'backup' ? `trackbill-backup-${todayStr()}.json` : `trackbill-${kind}.csv`)
       if (kind === 'backup') { localStorage.setItem('tb_last_backup', todayStr()); setBackedUp(todayStr()) }
     } catch (x) { setErr(x.message) }
   }

@@ -3,6 +3,7 @@ import { api } from '../api'
 import { FIELDS, REQUIRED, mapRows, parseCsv, templateCsv } from '../csv'
 import Icon from './Icon'
 import Modal from './Modal'
+import { saveBlob } from '../native'
 
 const LABEL = { customers: 'customers', vendors: 'vendors', items: 'items', documents: 'documents' }
 const MAX = 2000
@@ -14,8 +15,7 @@ export default function ImportModal({ kind, docType, label, onClose, onDone }) {
   const [busy, setBusy] = useState(false), [result, setResult] = useState(null)
 
   const download = () => {
-    const a = document.createElement('a')
-    a.href = URL.createObjectURL(new Blob([templateCsv(kind)], { type: 'text/csv' })); a.download = `trackbill-${kind === 'documents' ? docType : kind}-template.csv`; a.click()
+    saveBlob(new Blob([templateCsv(kind)], { type: 'text/csv' }), `trackbill-${kind === 'documents' ? docType : kind}-template.csv`)
   }
   const pick = async (e) => {
     const file = e.target.files[0]

@@ -1,3 +1,4 @@
+import { saveBlob } from './native.js'
 // Small CSV toolkit for the bulk-import dialog: parse, map messy headers to our fields, and build templates.
 
 // Parses CSV text into rows of cells. Handles a BOM, quoted cells ("a,b" and "" escapes), newlines inside quotes,
@@ -115,9 +116,5 @@ export function toCsv(headers, rows) {
 }
 
 export function downloadCsv(filename, headers, rows) {
-  const a = document.createElement('a')
-  a.href = URL.createObjectURL(new Blob([toCsv(headers, rows)], { type: 'text/csv;charset=utf-8' }))
-  a.download = filename.endsWith('.csv') ? filename : filename + '.csv'
-  a.click()
-  URL.revokeObjectURL(a.href)
+  saveBlob(new Blob([toCsv(headers, rows)], { type: 'text/csv;charset=utf-8' }), filename.endsWith('.csv') ? filename : filename + '.csv')
 }
