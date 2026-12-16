@@ -242,3 +242,10 @@ input[type=color]{padding:2px;height:40px;width:64px;cursor:pointer}
 @keyframes tin{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
 .paper img.stamp{display:block;margin:8px 0 6px auto;max-height:100px;max-width:200px;object-fit:contain}
 .paper h2.doctitle{text-align:center;margin:0 0 18px;font-size:26px}
+
+/* Business profile: logo and stamp side by side */
+.imgpair{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.imgbox{border:1px solid var(--line);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:10px;min-width:0}
+.imgbox .lg{height:96px;border:1px dashed var(--line);border-radius:10px;display:flex;align-items:center;justify-content:center;background:var(--surface2);overflow:hidden}
+.imgbox .lg img{max-width:100%;max-height:84px;object-fit:contain}
+@media(max-width:640px){.imgpair{grid-template-columns:1fr}}

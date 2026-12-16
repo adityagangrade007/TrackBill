@@ -33,33 +33,11 @@ function fitLogo(file, max = 400) {
 }
 
 function Appearance() {
-  const { me, refresh } = useAuth()
-  const manages = me.user.role === 'owner' || me.user.role === 'admin'
   const [theme, setTheme] = useState(getTheme), [accent, setAccent] = useState(getAccent)
-  const [msg, setMsg] = useState(''), [err, setErr] = useState(''), [busy, setBusy] = useState(false)
   const pick = (t) => { setTheme(t); saveTheme(t, accent) }
   const pickAccent = (a) => { setAccent(a); saveTheme(theme, a) }
-  const saveLogo = async (logo) => {
-    setMsg(''); setErr(''); setBusy(true)
-    try { await api.put('/company', { ...me.company, logo }); await refresh(); setMsg(logo ? 'Logo updated. It now shows in the menu and on your invoices.' : 'Logo removed.') } catch (x) { setErr(x.message) } finally { setBusy(false) }
-  }
-  const upload = async (e) => {
-    const file = e.target.files[0]; e.target.value = ''
-    if (!file) return
-    try { await saveLogo(await fitLogo(file)) } catch (x) { setErr(x.message); setMsg('') }
-  }
-  const saveStamp = async (stamp) => {
-    setMsg(''); setErr(''); setBusy(true)
-    try { await api.put('/company', { ...me.company, stamp }); await refresh(); setMsg(stamp ? 'Stamp saved. It now appears on every invoice and other document.' : 'Stamp removed.') } catch (x) { setErr(x.message) } finally { setBusy(false) }
-  }
-  const uploadStamp = async (e) => {
-    const file = e.target.files[0]; e.target.value = ''
-    if (!file) return
-    try { await saveStamp(await fitLogo(file, 320)) } catch (x) { setErr(x.message); setMsg('') }
-  }
   return (
     <div className="grid" style={{ maxWidth: 900 }}>
-      {msg && <div className="alert ok">{msg}</div>}{err && <div className="alert err">{err}</div>}
       <div className="card">
         <h3>Theme</h3>
         <p className="muted small" style={{ marginTop: -6 }}>Pick the look you like. It is saved on this device, so each person on your team can choose their own. Invoices and printouts always stay black on white.</p>
@@ -78,36 +56,6 @@ function Appearance() {
           <div className="small muted" style={{ maxWidth: 420, alignSelf: 'end' }}>Optional. Changes the buttons, links and highlights while keeping the rest of the theme.</div>
         </div>
       </div>
-      <div className="card">
-        <h3>Your logo</h3>
-        <div className="logo-box">
-          <div className="lg">{me.company.logo ? <img src={me.company.logo} alt="Your logo" /> : <span className="muted small">No logo yet</span>}</div>
-          {manages ? (
-            <div>
-              <div className="row wrap">
-                <label className={'btn' + (busy ? ' disabled' : '')} style={{ cursor: 'pointer' }}><Icon name="upload" /> {me.company.logo ? 'Change logo' : 'Upload logo'}<input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" hidden onChange={upload} disabled={busy} /></label>
-                {me.company.logo && <button type="button" className="btn danger" disabled={busy} onClick={() => saveLogo('')}>Remove</button>}
-              </div>
-              <div className="small muted mt" style={{ marginBottom: 0 }}>PNG, JPG, WebP or SVG. A square or wide logo on a plain background works best. It replaces the TrackBill mark in the menu and appears on your invoices.</div>
-            </div>
-          ) : <div className="small muted">Only the owner or an admin can change the logo.</div>}
-        </div>
-      </div>
-      <div className="card">
-        <h3>Company stamp</h3>
-        <div className="logo-box">
-          <div className="lg" style={{ background: '#fff' }}>{me.company.stamp ? <img src={me.company.stamp} alt="Company stamp" /> : <span className="muted small">No stamp yet</span>}</div>
-          {manages ? (
-            <div>
-              <div className="row wrap">
-                <label className={'btn' + (busy ? ' disabled' : '')} style={{ cursor: 'pointer' }}><Icon name="upload" /> {me.company.stamp ? 'Change stamp' : 'Upload stamp'}<input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" hidden onChange={uploadStamp} disabled={busy} /></label>
-                {me.company.stamp && <button type="button" className="btn danger" disabled={busy} onClick={() => saveStamp('')}>Remove</button>}
-              </div>
-              <div className="small muted mt" style={{ marginBottom: 0 }}>Your seal or signature stamp. It is printed above “Authorised signatory” on every invoice, quotation and other document, including shared links and PDFs. A PNG with a transparent background looks best.</div>
-            </div>
-          ) : <div className="small muted">Only the owner or an admin can change the stamp.</div>}
-        </div>
-      </div>
     </div>
   )
 }
@@ -117,25 +65,40 @@ function Company() {
   const [f, setF] = useState(me.company)
   const [msg, setMsg] = useState(''), [err, setErr] = useState('')
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value })
-  const logo = (e) => {
-    const file = e.target.files[0]
+  const pickImg = (key, max) => async (e) => {
+    const file = e.target.files[0]; e.target.value = ''
     if (!file) return
-    if (file.size > 400000) return setErr('Logo must be under 400 KB')
-    const r = new FileReader(); r.onload = () => setF((p) => ({ ...p, logo: r.result })); r.readAsDataURL(file)
+    setErr('')
+    try { const v = await fitLogo(file, max); setF((p) => ({ ...p, [key]: v })) } catch (x) { setErr(x.message) }
   }
   const save = async (e) => {
     e.preventDefault(); setMsg(''); setErr('')
     if (!validGstin(f.gstin)) return setErr('GSTIN looks invalid (15 characters, e.g. 29ABCDE1234F1Z5)')
-    try { await api.put('/company', { ...f, gstin: f.gstin.trim().toUpperCase() }); await refresh(); setMsg('Business details saved.') } catch (x) { setErr(x.message) }
+    try { await api.put('/company', { ...f, gstin: f.gstin.trim().toUpperCase() }); await refresh(); setMsg('Business details saved. Logo and stamp are updated too.') } catch (x) { setErr(x.message) }
   }
   return (
     <form onSubmit={save} className="card" style={{ maxWidth: 820 }}>
       {msg && <div className="alert ok">{msg}</div>}{err && <div className="alert err">{err}</div>}
       <div className="grid g2">
-        <div style={{ gridColumn: '1/-1' }} className="row">
-          {f.logo ? <img src={f.logo} alt="Logo" style={{ height: 56, maxWidth: 160, objectFit: 'contain', border: '1px solid var(--line)', borderRadius: 8, padding: 4 }} /> : <div className="muted small">No logo yet</div>}
-          <label className="btn sm" style={{ cursor: 'pointer' }}>Upload logo<input type="file" accept="image/png,image/jpeg,image/svg+xml" hidden onChange={logo} /></label>
-          {f.logo && <button type="button" className="btn sm danger" onClick={() => setF({ ...f, logo: '' })}>Remove</button>}
+        <div className="imgpair">
+          <div className="imgbox">
+            <label className="f">Logo</label>
+            <div className="lg">{f.logo ? <img src={f.logo} alt="Logo" /> : <span className="muted small">No logo yet</span>}</div>
+            <div className="row wrap">
+              <label className="btn sm" style={{ cursor: 'pointer' }}><Icon name="upload" /> {f.logo ? 'Change' : 'Upload logo'}<input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" hidden onChange={pickImg('logo', 400)} /></label>
+              {f.logo && <button type="button" className="btn sm danger" onClick={() => setF({ ...f, logo: '' })}>Remove</button>}
+            </div>
+            <div className="small muted">Shown in the menu and at the top of every document.</div>
+          </div>
+          <div className="imgbox">
+            <label className="f">Company stamp</label>
+            <div className="lg" style={{ background: '#fff' }}>{f.stamp ? <img src={f.stamp} alt="Company stamp" /> : <span className="muted small">No stamp yet</span>}</div>
+            <div className="row wrap">
+              <label className="btn sm" style={{ cursor: 'pointer' }}><Icon name="upload" /> {f.stamp ? 'Change' : 'Upload stamp'}<input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" hidden onChange={pickImg('stamp', 320)} /></label>
+              {f.stamp && <button type="button" className="btn sm danger" onClick={() => setF({ ...f, stamp: '' })}>Remove</button>}
+            </div>
+            <div className="small muted">Printed above “Authorised signatory”. A transparent PNG looks best.</div>
+          </div>
         </div>
         <div><label className="f">Business name *</label><input required value={f.name} onChange={set('name')} /></div>
         <div><label className="f">GST scheme</label><select value={f.gst_scheme || 'gst'} onChange={set('gst_scheme')}>{Object.entries(SCHEMES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></div>
