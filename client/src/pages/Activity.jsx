@@ -65,9 +65,9 @@ export default function Activity() {
               const link = DOCS[r.entity] && r.entity_id && r.action !== 'delete' ? `/app/d/${r.entity}/${r.entity_id}` : null
               return <tr key={r.id}>
                 <td style={{ whiteSpace: 'nowrap' }}>{when(r.created_at)}</td>
-                <td>{r.actor_name || '—'} <span className="muted small">{r.actor_role}</span></td>
+                <td><span>{r.actor_name || '—'} <span className="muted small">{r.actor_role}</span></span></td>
                 <td><span className={`badge plain ${cls}`}>{label}</span></td>
-                <td><span className="muted small">{entityName(r.entity)}</span><br />{link ? <Link to={link}>{r.label}</Link> : r.label}</td>
+                <td><span><span className="muted small">{entityName(r.entity)}</span><br />{link ? <Link to={link}>{r.label}</Link> : r.label}</span></td>
                 <td className="small">{r.detail || '—'}</td></tr>
             })}</tbody></table>)}
         <Pager page={page} size={PAGE} total={total} onPage={setPage} loading={loading} />

@@ -60,7 +60,7 @@ export default function ImportModal({ kind, docType, label, onClose, onDone }) {
       {parsed && !result && (
         <>
           <div className="alert info"><b>{parsed.rows.length}</b> row{parsed.rows.length === 1 ? '' : 's'} found{kind === 'documents' && <> in <b>{new Set(parsed.rows.map((r) => r.number)).size}</b> {noun}</>}. Using columns: {cols.join(', ')}.{parsed.ignored.length > 0 && <> Ignored: {parsed.ignored.join(', ')}.</>}</div>
-          <div className="card tbl" style={{ boxShadow: 'none' }}>
+          <div className="card tbl keep" style={{ boxShadow: 'none' }}>
             <table><thead><tr>{cols.map((c) => <th key={c}>{c}</th>)}</tr></thead>
               <tbody>{parsed.rows.slice(0, 5).map((r, i) => <tr key={i}>{cols.map((c) => <td key={c} className="small">{r[c]}</td>)}</tr>)}</tbody></table>
           </div>
@@ -77,7 +77,7 @@ export default function ImportModal({ kind, docType, label, onClose, onDone }) {
             <b>{result.created}</b> added{result.skipped > 0 && <>, <b>{result.skipped}</b> skipped (already exist)</>}{result.errorCount > 0 && <>, <b>{result.errorCount}</b> had problems</>}.{result.partiesCreated > 0 && <> {result.partiesCreated} new {result.partiesCreated === 1 ? 'party was' : 'parties were'} added.</>}
           </div>
           {result.errors.length > 0 && (
-            <div className="card tbl" style={{ boxShadow: 'none', maxHeight: 220 }}>
+            <div className="card tbl keep" style={{ boxShadow: 'none', maxHeight: 220 }}>
               <table><thead><tr><th>Row in file</th><th>Problem</th></tr></thead>
                 <tbody>{result.errors.map((e, i) => <tr key={i}><td>{e.row}</td><td className="small">{e.message}</td></tr>)}</tbody></table>
             </div>

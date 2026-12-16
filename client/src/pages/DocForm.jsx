@@ -106,7 +106,7 @@ export default function DocForm() {
         </div>
       </div>
 
-      <div className="card tbl mb" style={{ padding: 14 }}>
+      <div className="card tbl keep mb" style={{ padding: 14 }}>
         <table className="lines"><thead><tr><th style={{ minWidth: 150 }}>Item</th><th style={{ minWidth: 160 }}>Name / description</th><th>HSN/SAC</th><th className="num">Qty</th><th>Unit</th><th className="num">Rate ₹</th><th className="num">Disc %</th><th className="gst">GST %</th><th className="right">Amount</th><th /></tr></thead>
           <tbody>{lines.map((l, i) => (
             <tr key={i}>

@@ -81,7 +81,7 @@ export default function Paper({ d, cfg, co, balance }) {
             : cfg.title
         ).toUpperCase()}
       </h2>
-      <div className="row between" style={{ alignItems: "flex-start" }}>
+      <div className="row between paperhead" style={{ alignItems: "flex-start" }}>
         <div>
           {co.logo && (
             <img
@@ -183,8 +183,10 @@ export default function Paper({ d, cfg, co, balance }) {
                 <td className="right">{inr(l.taxable)}</td>
                 {taxed && (
                   <td className="right">
-                    {inr(l.tax)}
-                    <div className="small muted">{l.gst_rate}%</div>
+                    <span>
+                      {inr(l.tax)}
+                      <span className="small muted gstpct"> ({l.gst_rate}%)</span>
+                    </span>
                   </td>
                 )}
                 <td className="right">{inr(l.total)}</td>

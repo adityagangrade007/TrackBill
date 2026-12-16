@@ -250,3 +250,67 @@ input[type=color]{padding:2px;height:40px;width:64px;cursor:pointer}
 .imgbox .lg img{max-width:100%;max-height:84px;object-fit:contain}
 @media(max-width:640px){.imgpair{grid-template-columns:1fr}}
 .getapp{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:14px}
+
+/* Phones: list tables become stacked cards so nothing is cut off or needs sideways scrolling */
+@media(max-width:640px){
+  .tbl:not(.keep){overflow:visible;background:transparent;border:0;box-shadow:none;padding:0}
+  .tbl:not(.keep) table,.tbl:not(.keep) tbody{display:block;width:100%}
+  .tbl:not(.keep) thead{display:none}
+  .tbl:not(.keep) tbody tr{display:block;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:6px 14px;margin-bottom:10px;box-shadow:var(--shadow,0 1px 2px rgba(15,23,42,.05))}
+  .tbl:not(.keep) td{display:flex;justify-content:space-between;align-items:center;gap:14px;padding:8px 0;border:0;border-bottom:1px solid var(--line);white-space:normal;text-align:right!important;min-width:0;word-break:break-word}
+  .tbl:not(.keep) td:last-child{border-bottom:0}
+  .tbl:not(.keep) td::before{content:attr(data-label);flex:none;font-size:11.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--ink2);text-align:left}
+  .tbl:not(.keep) td[data-label=""]::before{display:none}
+  .tbl:not(.keep) td[data-label=""]{justify-content:flex-end}
+  .tbl:not(.keep) td:empty{display:none}
+  .tbl:not(.keep) td[colspan]{display:block;text-align:center!important}
+  .tbl:not(.keep) td[colspan]::before{display:none}
+  .tbl:not(.keep) td:first-child{font-weight:700;font-size:15px}
+  .tbl:not(.keep) td .row{justify-content:flex-end}
+  .tbl:not(.keep) .empty{background:var(--surface);border:1px solid var(--line);border-radius:12px}
+}
+@media(max-width:640px){
+  .tbl:not(.keep) tbody tr{padding:4px 14px}
+  .tbl:not(.keep) td{padding:6px 0;font-size:14px}
+  .tbl:not(.keep) td:first-child{justify-content:flex-start;font-size:15.5px;padding:10px 0 8px}
+  .tbl:not(.keep) td:first-child::before{display:none}
+  .tbl:not(.keep) tfoot td{font-size:14px}
+}
+
+/* Phones: invoice line editor, printable document and totals */
+@media(max-width:640px){
+  .tbl .lines{min-width:0}
+  .lines,.lines tbody{display:block;width:100%}
+  .lines thead{display:none}
+  .lines tbody tr{display:grid;grid-template-columns:1fr 1fr;gap:10px;border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:12px;background:var(--surface2)}
+  .lines td{display:block;padding:0;min-width:0}
+  .lines td::before{content:attr(data-label);display:block;font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--ink2);margin-bottom:3px}
+  .lines td:nth-child(1),.lines td:nth-child(2){grid-column:1/-1}
+  .lines td:nth-child(9){align-self:end;font-size:16px}
+  .lines td:nth-child(10){grid-column:1/-1;justify-self:end}
+  .lines td:nth-child(10)::before{display:none}
+  .lines input,.lines select,.lines .num,.lines .gst,.lines select.unit{width:100%!important;min-width:0}
+  .card.totals{width:100%!important}
+}
+@media screen and (max-width:640px){
+  .paperhead{flex-direction:column;gap:14px}
+  .paperhead>.right{text-align:left;width:100%}
+  .paper{padding:16px}
+  .paper table,.paper tbody{display:block;width:100%}
+  .paper thead{display:none}
+  .paper tbody tr{display:block;border-bottom:1px solid var(--line);padding:8px 0}
+  .paper td{display:flex;justify-content:space-between;gap:12px;padding:2px 0;border:0;text-align:right!important;font-size:13px;white-space:normal}
+  .paper td::before{content:attr(data-label);color:var(--ink2);font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;text-align:left}
+  .paper td[data-label="#"]{display:none}
+  .paper td[data-label="Item"]{justify-content:flex-start;font-weight:700;font-size:14.5px;padding-bottom:4px}
+  .paper td[data-label="Item"]::before{display:none}
+}
+.paper .gstpct{display:block}
+@media(max-width:640px){
+  .dashrow{grid-template-columns:1fr!important}
+  .lines td:nth-child(9){text-align:left}
+  .lines td:nth-child(9) b{font-size:16px}
+  .paper .gstpct{display:inline}
+}
+.topl{min-width:0;flex:1 1 auto}.coname{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+@media(max-width:640px){.top>.row:last-child{flex:none}.top .btn.sm.burger{flex:none}}

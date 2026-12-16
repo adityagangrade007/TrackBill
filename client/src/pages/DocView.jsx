@@ -85,10 +85,10 @@ export default function DocView() {
         <div className="card mt noprint" style={{ maxWidth: 900, margin: '16px auto 0' }}>
           <h3>Payments</h3>
           {d.payments.length === 0 ? <p className="muted" style={{ margin: 0 }}>No payments recorded.</p> : (
-            <table><thead><tr><th>Date</th><th>Mode</th><th>Reference</th><th className="right">Amount</th><th /></tr></thead>
+            <div className="tbl"><table><thead><tr><th>Date</th><th>Mode</th><th>Reference</th><th className="right">Amount</th><th /></tr></thead>
               <tbody>{d.payments.map((p) => (
                 <tr key={p.id}><td>{fmtDate(p.date)}</td><td>{p.mode}</td><td>{p.reference || '—'}</td><td className="right">{inr(p.amount)}</td>
-                  <td className="right">{can(role, 'removePayment') && <button className="btn sm danger" onClick={() => confirm('Remove this payment?') && run(() => api.del(`/payments/${p.id}`))}>Remove</button>}</td></tr>))}</tbody></table>)}
+                  <td className="right">{can(role, 'removePayment') && <button className="btn sm danger" onClick={() => confirm('Remove this payment?') && run(() => api.del(`/payments/${p.id}`))}>Remove</button>}</td></tr>))}</tbody></table></div>)}
         </div>)}
 
       {share && <ShareModal d={d} cfg={cfg} onClose={() => setShare(false)} />}

@@ -11,6 +11,7 @@ import Notifications from './Notifications'
 import Icon from './Icon'
 import { DOCS, DOC_ICON, can } from '../util'
 import { applyTheme, clearTheme } from '../theme'
+import { watchTables } from '../stackTables'
 
 // Text is wrapped so the collapsed (icons-only) sidebar can hide it; the label stays available as a tooltip.
 const Item = ({ to, children, end }) => {
@@ -26,6 +27,7 @@ export default function Layout() {
   const toggleSide = () => setCollapsed((c) => { try { localStorage.setItem(KEY, c ? '0' : '1') } catch { /* ignore */ } return !c })
   const loc = useLocation()
   useEffect(() => { prefetchScreens() }, [])
+  useEffect(() => watchTables(), []) // label table cells so phones can show them as cards
   useEffect(() => { applyTheme(); return clearTheme }, []) // the chosen theme only applies inside the app, not on the landing and login pages
   useEffect(() => { // Esc closes the drawer
     if (!open) return
@@ -79,9 +81,9 @@ export default function Layout() {
       </aside>
       <div className="main">
         <header className="top noprint">
-          <div className="row">
+          <div className="row topl">
             <button className="btn sm burger" onClick={(e) => { e.stopPropagation(); setOpen(!open) }} aria-label="Menu"><Icon name="menu" /></button>
-            <strong>{me.company.name || 'Your business'}</strong>
+            <strong className="coname">{me.company.name || 'Your business'}</strong>
           </div>
           <div className="row">
             {!me.user.superadmin && role !== 'sales' && <Notifications userId={me.user.id} />}

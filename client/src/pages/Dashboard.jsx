@@ -35,7 +35,7 @@ export default function Dashboard() {
         <div className="card stat"><span className="l">Expenses this month</span><span className="v">{inr0(d.expensesThisMonth)}</span><span className="small muted">Invoiced (90d) {inr0(d.invoiced90)} · Paid {inr0(d.paid90)}</span></div>
         <div className="card stat"><span className="l">Overdue invoices</span><span className="v">{d.overdueCount}</span><span className="small muted">{inr0(d.overdueAmount)} pending</span></div>
       </div>
-      <div className="grid mb" style={{ gridTemplateColumns: '2fr 1fr' }}>
+      <div className="grid mb dashrow" style={{ gridTemplateColumns: '2fr 1fr' }}>
         <div className="card">
           <div className="row between"><h3>Sales vs purchases · last 6 months</h3>
             <div className="legend"><span><i style={{ background: 'var(--brand)' }} />Sales</span><span><i style={{ background: '#a5b4fc' }} />Purchases</span></div></div>
