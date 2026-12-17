@@ -315,3 +315,15 @@ input[type=color]{padding:2px;height:40px;width:64px;cursor:pointer}
 .topl{min-width:0;flex:1 1 auto}.coname{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 @media(max-width:640px){.top>.row:last-child{flex:none}.top .btn.sm.burger{flex:none}}
 .linkbtn{background:none;border:0;padding:0;color:var(--brand);font:inherit;font-weight:600;cursor:pointer;text-align:left}.linkbtn:hover{text-decoration:underline}
+
+/* Bottom tab bar (phones and the Android app) */
+.tabbar{display:none}
+@media(max-width:960px){
+  .tabbar{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:12;background:var(--surface);border-top:1px solid var(--line);box-shadow:0 -4px 16px rgba(15,23,42,.08);padding:4px 4px calc(4px + env(safe-area-inset-bottom))}
+  .tabbar a,.tabbar button{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 2px;border:0;background:none;border-radius:10px;color:var(--muted);font:inherit;font-size:11px;font-weight:600;cursor:pointer;text-decoration:none}
+  .tabbar span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .tabbar a.active,.tabbar button.on{color:var(--brand)}
+  .tabbar a.active .icon{stroke-width:2.4}
+  .main{padding-bottom:calc(64px + env(safe-area-inset-bottom))}
+  .toasts{bottom:calc(76px + env(safe-area-inset-bottom))}
+}

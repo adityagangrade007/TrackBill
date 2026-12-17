@@ -38,6 +38,11 @@ export default function Layout() {
   const role = me?.user.role
   if (!me) return <div className="empty">Loading…</div>
   const docLinks = (side) => Object.entries(DOCS).filter(([, d]) => d.side === side).map(([k, d]) => <Item key={k} to={`/app/d/${k}`}><Icon name={DOC_ICON[k]} /> {d.plural}</Item>)
+  // Bottom tab bar for phones (the sidebar becomes the "More" drawer there).
+  const tabs = me.user.superadmin ? [{ to: '/app', end: true, icon: 'dashboard', label: 'Home' }]
+    : role === 'sales' ? [{ to: '/app/customers', icon: 'users', label: 'Customers' }, { to: '/app/d/invoice', icon: 'invoice', label: 'Invoices' }, { to: '/app/items', icon: 'package', label: 'Items' }]
+    : [{ to: '/app', end: true, icon: 'dashboard', label: 'Home' }, { to: '/app/d/invoice', icon: 'invoice', label: 'Sales' }, { to: '/app/items', icon: 'package', label: 'Items' },
+       ...(role === 'staff' ? [{ to: '/app/payments', icon: 'wallet', label: 'Payments' }] : [{ to: '/app/accounting', icon: 'book', label: 'Accounting' }])]
   return (
     <div className={'shell' + (collapsed ? ' collapsed' : '')} onClick={() => open && setOpen(false)}>
       {open && <div className="sidebg noprint" aria-hidden="true" />}
@@ -101,6 +106,10 @@ export default function Layout() {
           {/* Only this area changes between pages. key resets a crashed page when you navigate away from it. */}
           <ErrorBoundary key={loc.key}><Suspense fallback={<div className="empty">Loading…</div>}><Outlet /></Suspense></ErrorBoundary>
         </div>
+        <nav className="tabbar noprint" aria-label="Main" onClick={(e) => e.stopPropagation()}>
+          {tabs.map((t) => <NavLink key={t.to} to={t.to} end={t.end}><Icon name={t.icon} size={22} /><span>{t.label}</span></NavLink>)}
+          <button type="button" className={open ? 'on' : ''} onClick={() => setOpen(!open)} aria-label="More menu"><Icon name="menu" size={22} /><span>More</span></button>
+        </nav>
         {!me.company.gst_scheme && !me.user.superadmin && (role === 'owner' || role === 'admin') && <GstSetup />}
       </div>
     </div>
