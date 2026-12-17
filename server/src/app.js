@@ -415,6 +415,12 @@ app.get('/api/admin/businesses', wrap(async (req) => {
     WHERE u.owner_id IS NULL AND u.is_superadmin=0 AND (u.email LIKE ? OR u.name LIKE ? OR c.name LIKE ? OR c.gstin LIKE ?)
     ORDER BY u.id DESC`).all(q, q, q, q);
 }));
+app.get('/api/admin/payments', wrap(async (req) => {
+  needSuper(req);
+  return await db.prepare(`SELECT o.id, o.plan, o.amount, o.status, o.payment_id, o.paid_at, o.created_at, o.valid_until, u.email, c.name company
+    FROM plan_orders o JOIN users u ON u.id=o.user_id LEFT JOIN companies c ON c.user_id=u.id
+    ORDER BY o.id DESC LIMIT 100`).all();
+}));
 const adminTarget = async (req) => {
   needSuper(req);
   const u = await db.prepare('SELECT * FROM users WHERE id=?').get(req.params.id);

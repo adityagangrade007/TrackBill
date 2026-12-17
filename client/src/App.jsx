@@ -22,6 +22,7 @@ const Reports = lazy(() => import('./pages/Reports'))
 const Accounting = lazy(() => import('./pages/Accounting'))
 const PublicDoc = lazy(() => import('./pages/PublicDoc'))
 const Admin = lazy(() => import('./pages/Admin'))
+const AdminPlans = lazy(() => import('./pages/AdminPlans'))
 const PartyDetail = lazy(() => import('./pages/PartyDetail'))
 const ItemDetail = lazy(() => import('./pages/ItemDetail'))
 const Recurring = lazy(() => import('./pages/Recurring'))
@@ -84,6 +85,7 @@ export default function App() {
         <Route path="/signup" element={getToken() ? <Navigate to="/app" replace /> : <Signup />} />
         <Route path="/app" element={guard(<Layout />)}>
           <Route index element={me?.user.superadmin ? <Navigate to="admin" replace /> : isSales ? <Navigate to="customers" replace /> : <Dashboard />} />
+          <Route path="admin/plans" element={me?.user.superadmin ? <AdminPlans /> : <Navigate to="/app" replace />} />
           <Route path="admin" element={me?.user.superadmin ? <Admin /> : <Navigate to="/app" replace />} />
           <Route path="customers" element={biz(<Parties type="customer" />)} />
           <Route path="vendors" element={nonSales(<Parties type="vendor" />)} />

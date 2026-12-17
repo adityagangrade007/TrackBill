@@ -58,7 +58,8 @@ export default function Layout() {
         {me.user.superadmin ? (
           <>
             <h6>Platform</h6>
-            <Item to="/app/admin"><Icon name="shield" /> Platform admin</Item>
+            <Item to="/app/admin" end><Icon name="shield" /> Platform admin</Item>
+            <Item to="/app/admin/plans"><Icon name="wallet" /> Plans</Item>
           </>
         ) : role === 'sales' ? null : (
           <Item to="/app" end><Icon name="dashboard" /> Dashboard</Item>

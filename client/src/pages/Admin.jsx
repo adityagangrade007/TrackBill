@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { api } from '../api'
 import Modal from '../components/Modal'
-import DateInput from '../components/DateInput'
+import PlanModal from '../components/PlanModal'
 import PasswordInput from '../components/PasswordInput'
 import { useApi, useDebounced } from '../useApi'
 import { fmtDate, inr0 } from '../util'
@@ -42,21 +42,11 @@ export default function Admin() {
               <tr key={b.id}><td><b>{b.company || '—'}</b></td><td>{b.owner_name}<div className="small muted">{b.email}</div></td>
                 <td>{b.gstin || '—'}<div className="small muted">{b.state}</div></td><td className="right">{b.team}</td><td className="right">{b.documents}</td>
                 <td>{fmtDate(b.last_activity)}</td><td>{fmtDate(b.created_at)}</td>
-                <td><select value={b.plan} onChange={(e) => setPlanBox({ id: b.id, name: b.company || b.email, plan: e.target.value, until: b.plan === e.target.value ? b.plan_until || '' : '' })} aria-label={`Plan for ${b.company || b.email}`}><option value="free">Free</option><option value="business">Business</option><option value="pro">Pro</option></select>{b.plan_until && <div className="small muted">until {fmtDate(b.plan_until)}</div>}</td>
+                <td><span className={'planpill ' + b.plan}>{b.plan[0].toUpperCase() + b.plan.slice(1)}</span>{b.plan_until && <div className="small muted">until {fmtDate(b.plan_until)}</div>}</td>
                 <td><span className={'badge ' + (b.disabled ? 'unpaid' : 'paid')}>{b.disabled ? 'suspended' : 'active'}</span></td>
-                <td className="right nowrap"><button className="btn sm" onClick={() => setReset({ id: b.id, email: b.email, password: '' })}>Reset password</button> <button className={'btn sm ' + (b.disabled ? '' : 'danger')} onClick={() => toggle(b)}>{b.disabled ? 'Reactivate' : 'Suspend'}</button></td></tr>))}</tbody></table>)}
+                <td className="right nowrap"><button className="btn sm" onClick={() => setPlanBox(b)}>Change plan</button> <button className="btn sm" onClick={() => setReset({ id: b.id, email: b.email, password: '' })}>Reset password</button> <button className={'btn sm ' + (b.disabled ? '' : 'danger')} onClick={() => toggle(b)}>{b.disabled ? 'Reactivate' : 'Suspend'}</button></td></tr>))}</tbody></table>)}
       </div>
-      {planBox && (
-        <Modal title="Change plan" onClose={() => setPlanBox(null)}>
-          <form onSubmit={async (e) => { e.preventDefault(); const p = planBox; if (await run(() => api.post(`/admin/businesses/${p.id}/plan`, { plan: p.plan, until: p.plan === 'free' ? null : p.until || null }), `${p.name} is now on the ${p.plan} plan.`)) setPlanBox(null) }}>
-            <p className="muted" style={{ marginTop: -8 }}>Set the plan for <b>{planBox.name}</b>.</p>
-            <label>Plan</label>
-            <select value={planBox.plan} onChange={(e) => setPlanBox({ ...planBox, plan: e.target.value })}><option value="free">Free</option><option value="business">Business</option><option value="pro">Pro</option></select>
-            {planBox.plan !== 'free' && (<><label className="mt">Active until (optional)</label><DateInput value={planBox.until} onChange={(e) => setPlanBox({ ...planBox, until: e.target.value })}/><div className="small muted" style={{ marginTop: 4 }}>Leave empty for no end date. After this date the business goes back to Free.</div></>)}
-            <div className="row mt" style={{ justifyContent: 'flex-end' }}><button type="button" className="btn" onClick={() => setPlanBox(null)}>Cancel</button><button className="btn primary">Save plan</button></div>
-          </form>
-        </Modal>
-      )}
+      {planBox && <PlanModal target={planBox} onClose={() => setPlanBox(null)} onSaved={(m) => { setPlanBox(null); setMsg(m); list.reload(); stats.reload() }} />}
       {reset && (
         <Modal title="Reset password" onClose={() => setReset(null)}>
           <form onSubmit={async (e) => { e.preventDefault(); if (await run(() => api.post(`/admin/users/${reset.id}/reset-password`, { password: reset.password }), `Password reset for ${reset.email}. Share the temporary password with them securely.`)) setReset(null) }}>
