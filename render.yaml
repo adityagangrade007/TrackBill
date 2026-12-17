@@ -18,6 +18,13 @@ services:
       # Database (Supabase Postgres). Paste the "Connection pooling" string from Supabase > Connect in the Render dashboard.
       - key: DATABASE_URL
         sync: false
+      # Plan payments (Razorpay). Leave blank to keep the Upgrade buttons switched off.
+      - key: RAZORPAY_KEY_ID
+        sync: false
+      - key: RAZORPAY_KEY_SECRET
+        sync: false
+      - key: RAZORPAY_WEBHOOK_SECRET
+        sync: false
       # Optional: turns on "Scan" (OCR of bills and receipts via Claude). Leave blank to keep the feature off.
       - key: ANTHROPIC_API_KEY
         sync: false

@@ -4,8 +4,16 @@ import assert from 'node:assert/strict';
 process.env.DB_FILE = ':memory:';
 process.env.SUPERADMIN_EMAIL = 'Boss@Platform.IN';
 process.env.SUPERADMIN_PASSWORD = 'bossPass123';
+process.env.RAZORPAY_KEY_ID = 'rzp_test_key'; process.env.RAZORPAY_KEY_SECRET = 'rzp_secret'; process.env.RAZORPAY_WEBHOOK_SECRET = 'whsec';
+// Razorpay is never called for real in tests: its order API is answered here.
+const realFetch = globalThis.fetch; let orderSeq = 0;
+globalThis.fetch = async (url, opts) => (String(url).startsWith('https://api.razorpay.com/v1/orders')
+  ? new Response(JSON.stringify({ id: `order_T${++orderSeq}`, amount: JSON.parse(opts.body).amount, currency: 'INR' }), { status: 200, headers: { 'content-type': 'application/json' } })
+  : realFetch(url, opts));
 const { default: app } = await import('../src/app.js');
 const { db } = await import('../src/db.js');
+const crypto = await import('node:crypto');
+const sign = (text, secret) => crypto.createHmac('sha256', secret).update(text).digest('hex');
 
 let server, base;
 before(() => new Promise((res) => { server = app.listen(0, () => { base = `http://127.0.0.1:${server.address().port}/api`; res(); }); }));
@@ -891,4 +899,50 @@ test('plans: Free is limited, Business and Pro unlock features, super admin can 
   const lapsed = (await call('GET', '/me', { token: f.token })).body.plan;
   assert.equal(lapsed.key, 'free');
   assert.equal(lapsed.expired, true);
+});
+
+test('billing: paying for a plan (Razorpay) activates it for a year, once', async () => {
+  const f = await signup('Pay Co', 'free');
+  const b = (await call('GET', '/billing', { token: f.token })).body;
+  assert.equal(b.enabled, true);
+  assert.equal(b.prices.business, 2999);
+  assert.equal((await call('POST', '/billing/order', { token: f.token, body: { plan: 'free' } })).status, 400);
+  const o = (await call('POST', '/billing/order', { token: f.token, body: { plan: 'business' } })).body;
+  assert.equal(o.amount, 299900);
+  assert.equal(o.key_id, 'rzp_test_key');
+  // a forged signature is refused and nothing changes
+  const bad = await call('POST', '/billing/verify', { token: f.token, body: { razorpay_order_id: o.order_id, razorpay_payment_id: 'pay_1', razorpay_signature: 'x'.repeat(64) } });
+  assert.equal(bad.status, 400);
+  assert.equal((await call('GET', '/me', { token: f.token })).body.plan.key, 'free');
+  // someone else cannot complete this order
+  const other = await signup('Other', 'free');
+  const sig = sign(`${o.order_id}|pay_1`, 'rzp_secret');
+  assert.equal((await call('POST', '/billing/verify', { token: other.token, body: { razorpay_order_id: o.order_id, razorpay_payment_id: 'pay_1', razorpay_signature: sig } })).status, 404);
+  // the real payment
+  const ok = await call('POST', '/billing/verify', { token: f.token, body: { razorpay_order_id: o.order_id, razorpay_payment_id: 'pay_1', razorpay_signature: sig } });
+  assert.equal(ok.status, 200);
+  const plan = (await call('GET', '/me', { token: f.token })).body.plan;
+  assert.equal(plan.key, 'business');
+  assert.match(plan.until, /^\d{4}-\d{2}-\d{2}$/);
+  assert.equal((await call('GET', '/accounting/low-stock', { token: f.token })).status, 200);
+  // repeating it (or the webhook for the same payment) does not add a second year
+  await call('POST', '/billing/verify', { token: f.token, body: { razorpay_order_id: o.order_id, razorpay_payment_id: 'pay_1', razorpay_signature: sig } });
+  const hook = JSON.stringify({ event: 'payment.captured', payload: { payment: { entity: { id: 'pay_1', order_id: o.order_id } } } });
+  assert.equal((await call('POST', '/billing/webhook', { raw: hook })).status, 400); // unsigned
+  const wh = await realFetch(base + '/billing/webhook', { method: 'POST', headers: { 'x-razorpay-signature': sign(hook, 'whsec') }, body: hook });
+  assert.equal(wh.status, 200);
+  assert.equal((await call('GET', '/me', { token: f.token })).body.plan.until, plan.until);
+  assert.equal((await call('GET', '/billing', { token: f.token })).body.orders.length, 1);
+  // Pro can be bought on top; Business can then no longer be bought
+  const o2 = (await call('POST', '/billing/order', { token: f.token, body: { plan: 'pro' } })).body;
+  // the webhook alone can complete a payment when the browser never returned
+  const hook2 = JSON.stringify({ event: 'order.paid', payload: { payment: { entity: { id: 'pay_2', order_id: o2.order_id } } } });
+  await realFetch(base + '/billing/webhook', { method: 'POST', headers: { 'x-razorpay-signature': sign(hook2, 'whsec') }, body: hook2 });
+  assert.equal((await call('GET', '/me', { token: f.token })).body.plan.key, 'pro');
+  assert.equal((await call('POST', '/billing/order', { token: f.token, body: { plan: 'business' } })).status, 400);
+  // team members cannot pay
+  const t = await call('POST', '/users', { token: f.token, body: { name: 'T', email: 'billteam@t.in', password: 'secret1', role: 'admin' } });
+  assert.equal(t.status, 200);
+  const tt = (await call('POST', '/auth/login', { body: { email: 'billteam@t.in', password: 'secret1' } })).body.token;
+  assert.equal((await call('GET', '/billing', { token: tt })).status, 403);
 });

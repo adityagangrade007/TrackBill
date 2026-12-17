@@ -154,6 +154,13 @@ CREATE TABLE IF NOT EXISTS recurring (
   created_by INTEGER, created_at TEXT DEFAULT to_char(now() at time zone 'utc','YYYY-MM-DD HH24:MI:SS')
 );
 CREATE INDEX IF NOT EXISTS idx_recurring_due ON recurring(active, next_date);
+CREATE TABLE IF NOT EXISTS plan_orders (
+  id SERIAL PRIMARY KEY, user_id INTEGER NOT NULL, plan TEXT NOT NULL, amount DOUBLE PRECISION NOT NULL, order_id TEXT NOT NULL UNIQUE,
+  status TEXT NOT NULL DEFAULT 'created', payment_id TEXT, valid_until TEXT,
+  created_at TEXT DEFAULT to_char(now() at time zone 'utc','YYYY-MM-DD HH24:MI:SS'), paid_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_plan_orders_user ON plan_orders(user_id);
+ALTER TABLE plan_orders ENABLE ROW LEVEL SECURITY;
 ALTER TABLE users ENABLE ROW LEVEL SECURITY;
 ALTER TABLE companies ENABLE ROW LEVEL SECURITY;
 ALTER TABLE parties ENABLE ROW LEVEL SECURITY;

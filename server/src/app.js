@@ -19,6 +19,7 @@ import { subscribe } from './realtime.js';
 import { pushReady, removeSubscription, runDigest, saveSubscription, sendTest } from './push.js';
 import { DOC_TYPES, computeTotals, fiscalYear, r2 } from './gst.js';
 import * as books from './accounting.js';
+import { PRICES, addYear, billingEnabled, createOrder, verifyPayment, verifyWebhook } from './billing.js';
 
 if (process.env.NODE_ENV === 'production' && !process.env.JWT_SECRET) throw new Error('JWT_SECRET must be set in production');
 const SECRET = process.env.JWT_SECRET || 'trackbill-dev-secret-change-me';
@@ -31,7 +32,7 @@ app.use((req, res, next) => {
   next();
 });
 const smallJson = express.json({ limit: '2mb' });
-app.use((req, res, next) => (req.path === '/api/scan' ? next() : smallJson(req, res, next)));
+app.use((req, res, next) => (req.path === '/api/scan' || req.path === '/api/billing/webhook' ? next() : smallJson(req, res, next)));
 
 // Simple in-memory login throttle: 10 failed attempts per 15 minutes per IP + email.
 const failures = new Map();
@@ -107,6 +108,34 @@ app.get('/api/public/:token', wrap(async (req) => {
   const { user_id, ...rest } = d;
   const co = await company(user_id);
   return { ...rest, user_id: undefined, company: { name: co.name, gstin: co.gstin, address: co.address, city: co.city, state: co.state, pincode: co.pincode, phone: co.phone, email: co.email, bank_details: co.bank_details, logo: co.logo, gst_scheme: co.gst_scheme, upi_id: co.upi_id, stamp: co.stamp } };
+}));
+
+// ---------- plan payments (Razorpay) ----------
+// Marks a paid order as done and gives the business its plan for a year. Safe to call twice (browser and webhook both do).
+async function activatePlan(order, paymentId) {
+  return await tx(async () => {
+    const claim = await db.prepare("UPDATE plan_orders SET status='paid', payment_id=?, paid_at=? WHERE id=? AND status='created'").run(paymentId, new Date().toISOString().slice(0, 19).replace('T', ' '), order.id);
+    if (!claim.changes) return false;
+    const owner = await db.prepare('SELECT plan, plan_until FROM users WHERE id=?').get(order.user_id);
+    const t = localToday();
+    const base = owner.plan === order.plan && owner.plan_until && owner.plan_until >= t ? owner.plan_until : t; // renewing early adds a year on top
+    const until = addYear(base);
+    await db.prepare('UPDATE users SET plan=?, plan_until=? WHERE id=?').run(order.plan, until, order.user_id);
+    await db.prepare('UPDATE plan_orders SET valid_until=? WHERE id=?').run(until, order.id);
+    userCache.delete(order.user_id);
+    return true;
+  });
+}
+app.post('/api/billing/webhook', express.raw({ type: '*/*', limit: '1mb' }), wrap(async (req) => {
+  const raw = req.body instanceof Buffer ? req.body.toString('utf8') : '';
+  if (!verifyWebhook(raw, req.headers['x-razorpay-signature'])) throw bad('Invalid signature', 400);
+  const ev = JSON.parse(raw || '{}');
+  const pay = ev.payload?.payment?.entity;
+  if ((ev.event === 'payment.captured' || ev.event === 'order.paid') && pay?.order_id) {
+    const order = await db.prepare('SELECT * FROM plan_orders WHERE order_id=?').get(pay.order_id);
+    if (order) await activatePlan(order, pay.id);
+  }
+  return { ok: true };
 }));
 
 // Short-lived cache of the logged-in user's row, so most requests need no user lookup.
@@ -249,6 +278,36 @@ async function planSummary(req) {
     features: Object.fromEntries(Object.entries(FEATURES).map(([k, f]) => [k, { ok: hasFeature(key, k), need: f.need }])),
   };
 }
+const billingOwner = (req) => { if (req.role !== 'owner' || req.superadmin) throw bad('Only the business owner can manage the plan', 403); };
+app.get('/api/billing', wrap(async (req) => {
+  billingOwner(req);
+  return {
+    enabled: billingEnabled(), keyId: billingEnabled() ? process.env.RAZORPAY_KEY_ID : null, prices: PRICES,
+    orders: await db.prepare("SELECT plan, amount, payment_id, paid_at, valid_until FROM plan_orders WHERE user_id=? AND status='paid' ORDER BY id DESC LIMIT 20").all(req.uid),
+  };
+}));
+app.post('/api/billing/order', wrap(async (req) => {
+  billingOwner(req);
+  if (!billingEnabled()) throw bad('Online payment is not set up yet', 503);
+  const plan = String(req.body.plan || '');
+  if (!PRICES[plan]) throw bad('Choose the Business or Pro plan');
+  const owner = await db.prepare('SELECT plan, plan_until, name, email FROM users WHERE id=?').get(req.uid);
+  const cur = PLAN_ORDER.indexOf(req.plan), want = PLAN_ORDER.indexOf(plan);
+  if (cur > want) throw bad(`You are already on the ${PLANS[req.plan].name} plan, which includes everything in ${PLANS[plan].name}.`);
+  if (cur === want && !owner.plan_until) throw bad(`Your ${PLANS[plan].name} plan has no end date, so there is nothing to renew.`);
+  const o = await createOrder({ plan, receipt: `tb_${req.uid}_${Date.now()}`, notes: { user_id: String(req.uid), plan } });
+  await db.prepare('INSERT INTO plan_orders(user_id,plan,amount,order_id) VALUES(?,?,?,?)').run(req.uid, plan, PRICES[plan], o.id);
+  return { order_id: o.id, amount: o.amount, currency: o.currency, key_id: process.env.RAZORPAY_KEY_ID, name: `TrackBill ${PLANS[plan].name}`, prefill: { name: owner.name, email: owner.email } };
+}));
+app.post('/api/billing/verify', wrap(async (req) => {
+  billingOwner(req);
+  const { razorpay_order_id: orderId, razorpay_payment_id: paymentId, razorpay_signature: sig } = req.body;
+  const order = await db.prepare('SELECT * FROM plan_orders WHERE order_id=? AND user_id=?').get(String(orderId || ''), req.uid);
+  if (!order) throw bad('Order not found', 404);
+  if (!verifyPayment(orderId, paymentId, sig)) throw bad('Payment could not be verified. If money was deducted, it will be matched automatically or refunded.', 400);
+  await activatePlan(order, String(paymentId));
+  return { ok: true, plan: order.plan };
+}));
 app.get('/api/me', wrap(async (req) => ({
   user: { ...publicUser(await db.prepare('SELECT * FROM users WHERE id=?').get(req.userId)), role: req.role, superadmin: req.superadmin },
   company: await db.prepare('SELECT * FROM companies WHERE user_id=?').get(req.uid),

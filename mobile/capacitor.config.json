@@ -5,10 +5,18 @@
   "server": {
     "url": "https://trackbill.onrender.com/app",
     "cleartext": false,
-    "allowNavigation": ["trackbill.onrender.com"]
+    "allowNavigation": [
+      "trackbill.onrender.com",
+      "*.razorpay.com"
+    ]
   },
-  "android": { "allowMixedContent": false },
+  "android": {
+    "allowMixedContent": false
+  },
   "plugins": {
-    "SplashScreen": { "launchShowDuration": 1500, "backgroundColor": "#4f46e5" }
+    "SplashScreen": {
+      "launchShowDuration": 1500,
+      "backgroundColor": "#4f46e5"
+    }
   }
 }
