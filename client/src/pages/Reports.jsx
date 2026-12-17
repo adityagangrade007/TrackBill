@@ -8,9 +8,12 @@ import { makeRange } from '../dateRange'
 import { useAuth } from '../auth'
 import { can, fmtDate, inr } from '../util'
 import { saveBlob } from '../native'
+import { usePlan } from '../plan.js'
+import { Upgrade } from '../components/Upgrade'
 import { Section } from '../components/ReportTable'
 
 const TABS = [['gst', 'GST summary'], ['returns', 'GSTR-1 & 3B'], ['sales', 'Sales'], ['purchase', 'Purchases'], ['recv', 'Receivables'], ['pay', 'Payables'], ['stock', 'Stock'], ['export', 'Export data']]
+const TAB_FEATURE = { gst: 'gst_reports', returns: 'gst_reports', purchase: 'purchases', pay: 'purchases', stock: 'inventory', export: 'export' }
 const todayStr = () => new Date().toISOString().slice(0, 10)
 
 export default function Reports() {
@@ -21,8 +24,10 @@ export default function Reports() {
   const stale = !backedUp || (Date.parse(todayStr()) - Date.parse(backedUp)) / 864e5 > 30
   const r = `from=${from}&to=${to}`
   const url = { gst: `/reports/gst?${r}`, sales: `/reports/sales?${r}`, purchase: `/reports/sales?side=purchase&${r}`, recv: '/reports/outstanding', pay: '/reports/outstanding?side=purchase', stock: '/reports/stock', export: '/me', returns: '/me' }[tab]
-  const { data: fetched, error } = useApi(url)
-  const data = tab === 'export' || tab === 'returns' ? [] : fetched
+  const { has } = usePlan()
+  const locked = TAB_FEATURE[tab] && !has(TAB_FEATURE[tab])
+  const { data: fetched, error } = useApi(locked ? null : url)
+  const data = locked ? null : tab === 'export' || tab === 'returns' ? [] : fetched
   const err = dlErr || error
   const dated = ['gst', 'sales', 'purchase'].includes(tab)
   const file = (name) => `trackbill-${name}_${dated ? `${from}_to_${to}` : todayStr()}`
@@ -41,9 +46,10 @@ export default function Reports() {
     <>
       <div className="pagehead"><h1>Reports</h1>
         {dated && <DateRange value={rng} onChange={setRng} noAll />}</div>
-      <div className="row wrap mb">{TABS.map(([k, l]) => <button key={k} className={'btn sm ' + (tab === k ? 'primary' : '')} onClick={() => setTab(k)}>{l}</button>)}</div>
+      <div className="row wrap mb">{TABS.map(([k, l]) => <button key={k} className={'btn sm ' + (tab === k ? 'primary' : '')} onClick={() => setTab(k)}>{TAB_FEATURE[k] && !has(TAB_FEATURE[k]) && <Icon name="lock" size={13} />} {l}</button>)}</div>
+      {locked && <Upgrade feature={TAB_FEATURE[tab]} compact />}
       {err && <div className="alert err">{err}</div>}
-      {!data && !err && <div className="empty">Loading…</div>}
+      {!data && !err && !locked && <div className="empty">Loading…</div>}
 
       {data && tab === 'gst' && (
         <>
@@ -100,13 +106,13 @@ export default function Reports() {
           totalRow={['Total stock value', '', '', '', '', '', '', '', Math.round(data.reduce((s, x) => s + (x.track_stock ? x.value : 0), 0) * 100) / 100]}
           foot={<tfoot><tr><td colSpan={4} className="right"><b>Total stock value</b></td><td className="right"><b>{inr(data.reduce((s, x) => s + (x.track_stock ? x.value : 0), 0))}</b></td></tr></tfoot>} />)}
 
-      {tab === 'returns' && <GstReturns />}
-      {tab === 'export' && can(role, 'manageRecurring') && (
+      {tab === 'returns' && !locked && <GstReturns />}
+      {tab === 'export' && !locked && can(role, 'manageRecurring') && (
         <div className="card mb"><h3>Full backup</h3>
           <p className="muted" style={{ marginTop: -6 }}>One file with all your customers, items, invoices, payments, expenses, schedules and settings. Keep it somewhere safe (Google Drive, email to yourself). Passwords are never included.</p>
           <div className="row wrap"><button className="btn primary" onClick={() => download('backup')}><Icon name="download" /> Download full backup</button>
             <span className={'small ' + (stale ? '' : 'muted')} style={stale ? { color: 'var(--warn)' } : undefined}>{backedUp ? `Last backup from this device: ${fmtDate(backedUp)}${stale ? ' — it is time for a new one' : ''}` : 'No backup downloaded from this device yet'}</span></div></div>)}
-      {tab === 'export' && (
+      {tab === 'export' && !locked && (
         <div className="card"><h3>Download your data (CSV)</h3><p className="muted" style={{ marginTop: -6 }}>Opens in Excel or Google Sheets. Useful for backups and for your accountant. Each report tab also has its own Export CSV button.</p>
           <div className="row wrap">{[['customers', 'Customers'], ['vendors', 'Vendors'], ['items', 'Items'], ['invoices', 'Invoices'], ['purchase_bills', 'Purchase bills'], ['expenses', 'Expenses'], ['all_documents', 'All documents with lines'], ['payments', 'Payments']].map(([k, l]) => <button key={k} className="btn" onClick={() => download(k)}><Icon name="download" /> {l}</button>)}</div></div>)}
     </>

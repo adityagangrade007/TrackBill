@@ -6,6 +6,7 @@ export function useApi(url) {
   const [state, setState] = useState({ url: null, data: null, error: '' })
   const [tick, setTick] = useState(0)
   useEffect(() => {
+    if (!url) return undefined // nothing to fetch (e.g. the section is locked on this plan)
     let live = true
     api.get(url)
       .then((data) => live && setState({ url, data, error: '' }))

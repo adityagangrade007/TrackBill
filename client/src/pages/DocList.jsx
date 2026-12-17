@@ -4,6 +4,7 @@ import ImportModal from '../components/ImportModal'
 import DateRange from '../components/DateRange'
 import { makeRange } from '../dateRange'
 import ScanModal from '../components/ScanModal'
+import { usePlan } from '../plan.js'
 import Icon from '../components/Icon'
 import Pager from '../components/Pager'
 import { usePage, usePaged, useDebounced } from '../useApi'
@@ -13,6 +14,7 @@ import { DOCS, can, inr, fmtDate, today } from '../util'
 const PAGE = 25
 
 export default function DocList() {
+  const { has } = usePlan()
   const { type } = useParams()
   const cfg = DOCS[type]
   const role = useAuth().me?.user.role
@@ -26,7 +28,7 @@ export default function DocList() {
   const statuses = cfg.payable ? ['unpaid', 'partial', 'paid'] : cfg.statuses || []
   return (
     <>
-      <div className="pagehead"><h1>{cfg.plural}</h1><div className="row">{can(role, 'scanDoc') && <button className="btn" onClick={() => setScanning(true)}><Icon name="camera" /> Scan</button>}{can(role, 'importCsv') && <button className="btn" onClick={() => setImporting(true)}><Icon name="upload" /> Import</button>}{can(role, 'writeDoc') && <Link className="btn primary" to={`/app/d/${type}/new`}>+ New {cfg.label.toLowerCase()}</Link>}</div></div>
+      <div className="pagehead"><h1>{cfg.plural}</h1><div className="row">{can(role, 'scanDoc') && has('scan') && <button className="btn" onClick={() => setScanning(true)}><Icon name="camera" /> Scan</button>}{can(role, 'importCsv') && <button className="btn" onClick={() => setImporting(true)}><Icon name="upload" /> Import</button>}{can(role, 'writeDoc') && <Link className="btn primary" to={`/app/d/${type}/new`}>+ New {cfg.label.toLowerCase()}</Link>}</div></div>
       {err && <div className="alert err">{err}</div>}
       <div className="toolbar">
         <input placeholder="Search number or party…" value={q} onChange={(e) => setQ(e.target.value)} />

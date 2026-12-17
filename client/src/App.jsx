@@ -4,6 +4,7 @@ import { api, getToken, setToken } from './api'
 import { AuthCtx } from './auth'
 import ErrorBoundary from './components/ErrorBoundary'
 import Landing from './pages/Landing'
+import { Gate } from './components/Upgrade'
 
 const Login = lazy(() => import('./pages/Auth').then((m) => ({ default: m.Login })))
 const Signup = lazy(() => import('./pages/Auth').then((m) => ({ default: m.Signup })))
@@ -29,6 +30,11 @@ const Settings = lazy(() => import('./pages/Settings'))
 
 const Loading = () => <div className="empty">Loading…</div>
 
+const PURCHASE_TYPES = ['purchase_order', 'purchase_bill', 'debit_note']
+function DocPlanGate({ children }) {
+  const { type } = useParams()
+  return PURCHASE_TYPES.includes(type) ? <Gate feature="purchases">{children}</Gate> : children
+}
 const SALES_TYPES = ['invoice', 'quotation', 'proforma', 'challan', 'credit_note']
 function SalesDocGate({ children }) {
   const { type } = useParams()
@@ -62,7 +68,7 @@ export default function App() {
   // a sales person only sees customers, items and sales documents; everything else bounces to Customers
   const isSales = me?.user.role === 'sales'
   const nonSales = (el) => (isSales ? <Navigate to="/app/customers" replace /> : biz(el))
-  const salesDoc = (el) => (isSales ? <SalesDocGate>{el}</SalesDocGate> : biz(el))
+  const salesDoc = (el) => (isSales ? <SalesDocGate>{el}</SalesDocGate> : biz(<DocPlanGate>{el}</DocPlanGate>))
   const guard = (el) => (getToken() ? el : <Navigate to="/login" replace />)
 
   return (
@@ -92,9 +98,9 @@ export default function App() {
           <Route path="expenses" element={nonSales(<Expenses />)} />
           <Route path="payments" element={nonSales(<Payments />)} />
           <Route path="reports" element={nonSales(<Reports />)} />
-          <Route path="accounting" element={nonSales(<Accounting />)} />
-          <Route path="recurring" element={me && !me.user.superadmin && ['owner', 'admin'].includes(me.user.role) ? <Recurring /> : <Navigate to="/app" replace />} />
-          <Route path="activity" element={me && !me.user.superadmin && ['owner', 'admin'].includes(me.user.role) ? <Activity /> : <Navigate to="/app" replace />} />
+          <Route path="accounting" element={nonSales(<Gate feature="accounting"><Accounting /></Gate>)} />
+          <Route path="recurring" element={me && !me.user.superadmin && ['owner', 'admin'].includes(me.user.role) ? <Gate feature="recurring"><Recurring /></Gate> : <Navigate to="/app" replace />} />
+          <Route path="activity" element={me && !me.user.superadmin && ['owner', 'admin'].includes(me.user.role) ? <Gate feature="activity"><Activity /></Gate> : <Navigate to="/app" replace />} />
           <Route path="settings" element={<Settings />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />

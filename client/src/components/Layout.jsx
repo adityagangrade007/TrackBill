@@ -12,11 +12,12 @@ import Icon from './Icon'
 import { DOCS, DOC_ICON, can } from '../util'
 import { applyTheme, clearTheme } from '../theme'
 import { watchTables } from '../stackTables'
+import { usePlan } from '../plan.js'
 
 // Text is wrapped so the collapsed (icons-only) sidebar can hide it; the label stays available as a tooltip.
-const Item = ({ to, children, end }) => {
+const Item = ({ to, children, end, lock }) => {
   const label = Children.toArray(children).filter((c) => typeof c === 'string').join('').trim()
-  return <NavLink to={to} end={end} title={label}>{Children.map(children, (c) => (typeof c === 'string' ? (c.trim() ? <span className="lbl">{c.trim()}</span> : null) : c))}</NavLink>
+  return <NavLink to={to} end={end} title={label}>{Children.map(children, (c) => (typeof c === 'string' ? (c.trim() ? <span className="lbl">{c.trim()}</span> : null) : c))}{lock && <Icon name="lock" size={13} className="navlock" />}</NavLink>
 }
 const KEY = 'tb_side_collapsed'
 
@@ -36,8 +37,9 @@ export default function Layout() {
     return () => window.removeEventListener('keydown', h)
   }, [open])
   const role = me?.user.role
+  const { has } = usePlan()
   if (!me) return <div className="empty">Loading…</div>
-  const docLinks = (side) => Object.entries(DOCS).filter(([, d]) => d.side === side).map(([k, d]) => <Item key={k} to={`/app/d/${k}`}><Icon name={DOC_ICON[k]} /> {d.plural}</Item>)
+  const docLinks = (side) => Object.entries(DOCS).filter(([, d]) => d.side === side).map(([k, d]) => <Item key={k} to={`/app/d/${k}`} lock={d.side === 'purchase' && !has('purchases')}><Icon name={DOC_ICON[k]} /> {d.plural}</Item>)
   // Bottom tab bar for phones (the sidebar becomes the "More" drawer there).
   const tabs = me.user.superadmin ? [{ to: '/app', end: true, icon: 'dashboard', label: 'Home' }]
     : role === 'sales' ? [{ to: '/app/customers', icon: 'users', label: 'Customers' }, { to: '/app/d/invoice', icon: 'invoice', label: 'Invoices' }, { to: '/app/items', icon: 'package', label: 'Items' }]
@@ -65,7 +67,7 @@ export default function Layout() {
         <h6>Sales</h6>
         <Item to="/app/customers"><Icon name="users" /> Customers</Item>
         {docLinks('sales')}
-        {can(role, 'manageRecurring') && <Item to="/app/recurring"><Icon name="repeat" /> Recurring invoices</Item>}
+        {can(role, 'manageRecurring') && <Item to="/app/recurring" lock={!has('recurring')}><Icon name="repeat" /> Recurring invoices</Item>}
         {role !== 'sales' && (
           <>
         <h6>Purchases</h6>
@@ -81,13 +83,13 @@ export default function Layout() {
         {role !== 'staff' && role !== 'sales' && (
           <>
         <h6>Accounting</h6>
-        <Item to="/app/accounting"><Icon name="book" /> Books of accounts</Item>
+        <Item to="/app/accounting" lock={!has('accounting')}><Icon name="book" /> Books of accounts</Item>
           </>
         )}
           </>
         )}
         <h6>Account</h6>
-        {(role === 'owner' || role === 'admin') && !me.user.superadmin && <Item to="/app/activity"><Icon name="history" /> Activity log</Item>}
+        {(role === 'owner' || role === 'admin') && !me.user.superadmin && <Item to="/app/activity" lock={!has('activity')}><Icon name="history" /> Activity log</Item>}
         <Item to="/app/settings"><Icon name="settings" /> Settings</Item>
       </aside>
       <div className="main">
@@ -95,6 +97,7 @@ export default function Layout() {
           <div className="row topl">
             <button className="btn sm burger" onClick={(e) => { e.stopPropagation(); setOpen(!open) }} aria-label="Menu"><Icon name="menu" /></button>
             <strong className="coname">{me.company.name || 'Your business'}</strong>
+            {me.plan && !me.user.superadmin && <Link to="/app/settings?tab=plan" className={'planpill ' + me.plan.key} title="Your plan. Click to see plans">{me.plan.name}<span className="hide-sm"> plan</span></Link>}
           </div>
           <div className="row">
             {!me.user.superadmin && role !== 'sales' && <Notifications userId={me.user.id} />}

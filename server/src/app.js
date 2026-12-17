@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { db, dbKind, tx } from './db.js';
+import { PLANS, PLAN_ORDER, FEATURES, effectivePlan, hasFeature, featureFor } from './plans.js';
 import { DOC_IMPORT_MAX_DOCS, IMPORT_MAX, checkItem, checkParty, groupDocuments } from './importer.js';
 import { SCAN_MAX_BYTES, SCAN_TYPES, scanEnabled, scanFile } from './scan.js';
 import { FREQUENCIES, nextDate, runRecurring } from './recurring.js';
@@ -79,7 +80,7 @@ app.post('/api/auth/register', wrap(async (req) => {
   if (password.length < 6) throw bad('Password must be at least 6 characters');
   if (await db.prepare('SELECT 1 FROM users WHERE email=?').get(email.toLowerCase())) throw bad('Email already registered', 409);
   const id = await tx(async () => {
-    const r = await db.prepare('INSERT INTO users(name,email,password_hash) VALUES(?,?,?)').run(name, email.toLowerCase(), bcrypt.hashSync(password, 10));
+    const r = await db.prepare("INSERT INTO users(name,email,password_hash,plan) VALUES(?,?,?,'free')").run(name, email.toLowerCase(), bcrypt.hashSync(password, 10));
     await db.prepare('INSERT INTO companies(user_id,name) VALUES(?,?)').run(r.lastInsertRowid, company || name);
     return Number(r.lastInsertRowid);
   });
@@ -178,11 +179,17 @@ const auth = async (req, res, next) => {
     if (!u) throw new Error();
     kickRecurring();
     req.userId = u.id; req.role = u.owner_id ? u.role : 'owner'; req.uid = u.owner_id || u.id; req.superadmin = !!u.is_superadmin; req.suspended = !!u.disabled;
+    req.plan = req.superadmin ? 'pro' : effectivePlan(u.owner_id ? await getUser(u.owner_id) : u, localToday());
   } catch { return res.status(401).json({ error: 'Please log in' }); }
   if (req.suspended) return res.status(403).json({ error: 'This account is suspended. Please contact support.' });
   try {
     const ok = req.role === 'sales' && !req.superadmin ? await salesAllowed(req) : allowed(req.role, req.method, req.path);
     if (!ok) return res.status(403).json({ error: 'Your role does not allow this action' });
+    const feature = await featureFor(req, async (id) => (await db.prepare('SELECT type FROM documents WHERE id=? AND user_id=?').get(id, req.uid))?.type);
+    if (feature && !hasFeature(req.plan, feature)) {
+      const need = FEATURES[feature].need;
+      return res.status(402).json({ error: `${FEATURES[feature].label} ${FEATURES[feature].plural ? 'are' : 'is'} included in the ${PLANS[need].name} plan. Upgrade your plan to use it.`, upgrade: true, feature, need });
+    }
   } catch (e) { return next(e); }
   next();
 };
@@ -230,9 +237,22 @@ app.post('/api/push/test', wrap(async (req) => { const sent = await sendTest(req
 export const runPushDigest = () => runDigest();
 app.get('/api/activity/people', wrap(async (req) => await db.prepare('SELECT DISTINCT actor_id id, actor_name name FROM activity_log WHERE user_id=? ORDER BY actor_name').all(req.uid)));
 
+const monthStart = () => localToday().slice(0, 8) + '01';
+const docsThisMonth = async (uid) => (await db.prepare('SELECT COUNT(*) c FROM documents WHERE user_id=? AND created_at>=?').get(uid, monthStart())).c;
+async function planSummary(req) {
+  const owner = await db.prepare('SELECT plan, plan_until FROM users WHERE id=?').get(req.uid);
+  const key = req.plan, def = PLANS[key];
+  return {
+    key, name: def.name, until: owner?.plan_until || null, expired: !!owner?.plan && owner.plan !== 'free' && key === 'free',
+    limits: { docsPerMonth: def.docsPerMonth, users: def.users },
+    usage: { docs: await docsThisMonth(req.uid), users: (await db.prepare('SELECT COUNT(*) c FROM users WHERE id=? OR owner_id=?').get(req.uid, req.uid)).c },
+    features: Object.fromEntries(Object.entries(FEATURES).map(([k, f]) => [k, { ok: hasFeature(key, k), need: f.need }])),
+  };
+}
 app.get('/api/me', wrap(async (req) => ({
   user: { ...publicUser(await db.prepare('SELECT * FROM users WHERE id=?').get(req.userId)), role: req.role, superadmin: req.superadmin },
   company: await db.prepare('SELECT * FROM companies WHERE user_id=?').get(req.uid),
+  plan: await planSummary(req),
 })));
 
 app.put('/api/company', wrap(async (req) => {
@@ -328,7 +348,7 @@ app.get('/api/admin/stats', wrap(async (req) => {
 app.get('/api/admin/businesses', wrap(async (req) => {
   needSuper(req);
   const q = `%${req.query.q || ''}%`;
-  return await db.prepare(`SELECT u.id, u.name owner_name, u.email, u.disabled, u.created_at, c.name company, c.gstin, c.state, c.gst_scheme,
+  return await db.prepare(`SELECT u.id, u.name owner_name, u.email, u.disabled, u.created_at, COALESCE(u.plan,'free') plan, u.plan_until, c.name company, c.gstin, c.state, c.gst_scheme,
       (SELECT COUNT(*) FROM users t WHERE t.owner_id=u.id) team,
       (SELECT COUNT(*) FROM documents d WHERE d.user_id=u.id) documents,
       (SELECT MAX(d.date) FROM documents d WHERE d.user_id=u.id) last_activity
@@ -342,6 +362,16 @@ const adminTarget = async (req) => {
   if (!u || u.is_superadmin) throw bad('User not found', 404);
   return u;
 };
+app.post('/api/admin/businesses/:id/plan', wrap(async (req) => {
+  const u = await adminTarget(req);
+  const plan = String(req.body.plan || '');
+  if (!PLAN_ORDER.includes(plan)) throw bad('Choose free, business or pro');
+  const until = req.body.until ? String(req.body.until) : null;
+  if (until && !/^\d{4}-\d{2}-\d{2}$/.test(until)) throw bad('End date must be a valid date');
+  await db.prepare('UPDATE users SET plan=?, plan_until=? WHERE id=?').run(plan, plan === 'free' ? null : until, u.id);
+  userCache.delete(u.id);
+  return { ok: true };
+}));
 app.post('/api/admin/businesses/:id/suspend', wrap(async (req) => {
   const u = await adminTarget(req);
   if (u.owner_id) throw bad('Pick the business owner account', 400);
@@ -367,6 +397,8 @@ app.post('/api/users', wrap(async (req) => {
   if (role === 'admin' && req.role !== 'owner') throw bad('Only the owner can add admins', 403);
   if (password.length < 6) throw bad('Password must be at least 6 characters');
   if (await db.prepare('SELECT 1 FROM users WHERE email=?').get(email.toLowerCase())) throw bad('Email already registered', 409);
+  const max = PLANS[req.plan].users;
+  if ((await db.prepare('SELECT COUNT(*) c FROM users WHERE id=? OR owner_id=?').get(req.uid, req.uid)).c >= max) throw bad(`The ${PLANS[req.plan].name} plan includes ${max} user${max > 1 ? 's' : ''}. Upgrade your plan to add more team members.`, 402);
   const r = await db.prepare('INSERT INTO users(name,email,password_hash,owner_id,role) VALUES(?,?,?,?,?)').run(name, email.toLowerCase(), bcrypt.hashSync(password, 10), req.uid, role);
   return { id: Number(r.lastInsertRowid), name, email: email.toLowerCase(), role };
 }));
@@ -657,6 +689,13 @@ async function loadDoc(uid, id) {
   return d;
 }
 
+async function checkDocQuota(uid) {
+  const owner = await getUser(uid);
+  const plan = owner?.is_superadmin ? 'pro' : effectivePlan(owner, localToday());
+  const max = PLANS[plan].docsPerMonth;
+  if (max != null && await docsThisMonth(uid) >= max) throw bad(`The Free plan allows ${max} documents a month and you have used them all. Upgrade your plan to create more.`, 402);
+}
+
 async function saveDoc(uid, b, existingId, { stock = true } = {}) {
   const cfg = DOC_TYPES[b.type];
   if (!cfg) throw bad('Invalid document type');
@@ -688,6 +727,7 @@ async function saveDoc(uid, b, existingId, { stock = true } = {}) {
       await db.prepare(`UPDATE documents SET number=?,date=?,due_date=?,party_id=?,party_name=?,party_gstin=?,party_address=?,place_of_supply=?,status=?,subtotal=?,discount_total=?,taxable=?,cgst=?,sgst=?,igst=?,round_off=?,total=?,notes=?,terms=? WHERE id=? AND user_id=?`)
         .run(...vals, existingId, uid);
     } else {
+      await checkDocQuota(uid);
       id = Number((await db.prepare(`INSERT INTO documents(user_id,type,number,date,due_date,party_id,party_name,party_gstin,party_address,place_of_supply,status,subtotal,discount_total,taxable,cgst,sgst,igst,round_off,total,notes,terms,ref_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
         .run(uid, b.type, ...vals, b.ref_id || null)).lastInsertRowid);
     }

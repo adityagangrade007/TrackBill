@@ -5,6 +5,7 @@ process.env.DB_FILE = ':memory:';
 process.env.SUPERADMIN_EMAIL = 'Boss@Platform.IN';
 process.env.SUPERADMIN_PASSWORD = 'bossPass123';
 const { default: app } = await import('../src/app.js');
+const { db } = await import('../src/db.js');
 
 let server, base;
 before(() => new Promise((res) => { server = app.listen(0, () => { base = `http://127.0.0.1:${server.address().port}/api`; res(); }); }));
@@ -16,10 +17,12 @@ const call = async (method, path, { token, body, raw } = {}) => {
   return { status: r.status, body: ct.includes('json') ? await r.json() : await r.text() };
 };
 let n = 0;
-async function signup(company = 'Acme') {
+// New accounts start on Free; most tests need every feature, so they are moved to Pro unless a plan is given.
+async function signup(company = 'Acme', plan = 'pro') {
   const email = `u${++n}@test.in`;
   const r = await call('POST', '/auth/register', { body: { name: 'U' + n, email, password: 'secret1', company } });
   assert.equal(r.status, 200);
+  if (plan !== 'free') await db.prepare('UPDATE users SET plan=? WHERE email=?').run(plan, email);
   return { token: r.body.token, email };
 }
 async function setup(state = 'Karnataka', scheme = 'gst') {
@@ -840,4 +843,52 @@ test('accounting books: stock ledger, inventory, P&L, cash book, journals, outst
   const acc = await call('POST', '/users', { token: c.token, body: { name: 'A', email: `acct${Date.now()}@t.in`, password: 'secret123', role: 'accountant' } });
   const at = (await call('POST', '/auth/login', { body: { email: acc.body.email, password: 'secret123' } })).body.token;
   assert.equal((await call('GET', `/accounting/profit-loss${q}`, { token: at })).status, 200);
+});
+
+test('plans: Free is limited, Business and Pro unlock features, super admin can change a plan', async () => {
+  const f = await signup('Free Co', 'free');
+  const me = (await call('GET', '/me', { token: f.token })).body;
+  assert.equal(me.plan.key, 'free');
+  assert.equal(me.plan.limits.docsPerMonth, 20);
+  assert.equal(me.plan.features.accounting.ok, false);
+  assert.equal(me.plan.features.accounting.need, 'business');
+  // locked features answer 402
+  for (const [m, path] of [['GET', '/accounting/low-stock'], ['GET', '/reports/gst?from=2026-01-01&to=2026-12-31'], ['GET', '/reports/stock'], ['GET', '/recurring'], ['GET', '/export/backup'], ['GET', '/activity'], ['GET', '/documents?type=purchase_bill']]) {
+    const r = await call(m, path, { token: f.token });
+    assert.equal(r.status, 402, path);
+    assert.equal(r.body.upgrade, true);
+  }
+  // basic things still work
+  assert.equal((await call('GET', '/reports/dashboard', { token: f.token })).status, 200);
+  assert.equal((await call('GET', '/documents?type=invoice', { token: f.token })).status, 200);
+  const party = (await call('POST', '/parties', { token: f.token, body: { type: 'customer', name: 'C', state: 'Karnataka' } })).body;
+  const mk = (type = 'invoice') => call('POST', '/documents', { token: f.token, body: { type, party_id: party.id, items: [{ name: 'X', qty: 1, rate: 10, gst_rate: 0 }] } });
+  assert.equal((await mk('purchase_bill')).status, 402);
+  // 20 documents a month, then blocked
+  for (let i = 0; i < 20; i++) assert.equal((await mk()).status, 200);
+  const over = await mk();
+  assert.equal(over.status, 402);
+  assert.match(over.body.error, /20 documents/);
+  assert.equal((await call('GET', '/me', { token: f.token })).body.plan.usage.docs, 20);
+  // one user only
+  assert.equal((await call('POST', '/users', { token: f.token, body: { name: 'T', email: 'team1@t.in', password: 'secret1', role: 'staff' } })).status, 402);
+
+  // the platform admin moves the business to Business
+  const boss = (await call('POST', '/auth/login', { body: { email: 'boss@platform.in', password: 'bossPass123' } })).body.token;
+  const id = (await call('GET', '/admin/businesses', { token: boss })).body.find((b) => b.email === f.email).id;
+  assert.equal((await call('POST', `/admin/businesses/${id}/plan`, { token: boss, body: { plan: 'gold' } })).status, 400);
+  assert.equal((await call('POST', `/admin/businesses/${id}/plan`, { token: f.token, body: { plan: 'pro' } })).status, 403);
+  assert.equal((await call('POST', `/admin/businesses/${id}/plan`, { token: boss, body: { plan: 'business' } })).status, 200);
+  assert.equal((await call('GET', '/accounting/low-stock', { token: f.token })).status, 200);
+  assert.equal((await mk()).status, 200); // unlimited now
+  assert.equal((await mk('purchase_bill')).status, 200);
+  assert.equal((await call('GET', '/export/backup', { token: f.token })).status, 402); // Pro only
+  assert.equal((await call('POST', '/users', { token: f.token, body: { name: 'T', email: 'team2@t.in', password: 'secret1', role: 'staff' } })).status, 200);
+  assert.equal((await call('POST', '/users', { token: f.token, body: { name: 'T', email: 'team3@t.in', password: 'secret1', role: 'staff' } })).status, 402); // Business: 2 users
+
+  // a plan with an end date in the past falls back to Free
+  assert.equal((await call('POST', `/admin/businesses/${id}/plan`, { token: boss, body: { plan: 'pro', until: '2020-01-01' } })).status, 200);
+  const lapsed = (await call('GET', '/me', { token: f.token })).body.plan;
+  assert.equal(lapsed.key, 'free');
+  assert.equal(lapsed.expired, true);
 });

@@ -1,8 +1,10 @@
 import { useState } from 'react'
+import { useLocation } from 'react-router-dom'
 import { api } from '../api'
 import { useAuth } from '../auth'
 import PasswordInput from '../components/PasswordInput'
 import Team from './Team'
+import PlanTab from './Plan'
 import Icon from '../components/Icon'
 import { THEMES, getAccent, getTheme, saveTheme } from '../theme'
 import { DEFAULT_PREFIX, DOCS, STATES, fiscalYear, validGstin } from '../util'
@@ -197,13 +199,16 @@ export default function Settings() {
   const role = me.user.role
   const manages = role === 'owner' || role === 'admin'
   // the platform super admin issues no invoices, so numbering & terms does not apply to them
-  const tabs = [['company', 'Business profile', manages], ['documents', 'Numbering & terms', manages && !me.user.superadmin], ['team', 'Team & roles', manages], ['appearance', 'Appearance', true], ['account', 'Account', true]].filter((t) => t[2])
-  const [tab, setTab] = useState(tabs[0][0])
+  const tabs = [['company', 'Business profile', manages], ['documents', 'Numbering & terms', manages && !me.user.superadmin], ['team', 'Team & roles', manages], ['plan', 'Plan & billing', manages && !me.user.superadmin], ['appearance', 'Appearance', true], ['account', 'Account', true]].filter((t) => t[2])
+  const want = new URLSearchParams(useLocation().search).get('tab')
+  const [tab, setTab] = useState(tabs.some((t) => t[0] === want) ? want : tabs[0][0])
+  const [seen, setSeen] = useState(want)
+  if (want !== seen) { setSeen(want); if (tabs.some((t) => t[0] === want)) setTab(want) } // the plan badge links here with ?tab=plan
   return (
     <>
       <div className="pagehead"><h1>Settings</h1></div>
       <div className="row mb">{tabs.map(([k, l]) => <button key={k} className={'btn sm ' + (tab === k ? 'primary' : '')} onClick={() => setTab(k)}>{l}</button>)}</div>
-      {tab === 'company' ? <Company /> : tab === 'team' ? <Team /> : tab === 'documents' ? <Documents /> : tab === 'appearance' ? <Appearance /> : <Account />}
+      {tab === 'company' ? <Company /> : tab === 'team' ? <Team /> : tab === 'plan' ? <PlanTab /> : tab === 'documents' ? <Documents /> : tab === 'appearance' ? <Appearance /> : <Account />}
     </>
   )
 }

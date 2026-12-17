@@ -5,6 +5,7 @@ import Modal from '../components/Modal'
 import DateRange from '../components/DateRange'
 import { makeRange } from '../dateRange'
 import ScanModal from '../components/ScanModal'
+import { usePlan } from '../plan.js'
 import Icon from '../components/Icon'
 import { useAuth } from '../auth'
 import { PAY_MODES, can, fmtDate, inr, today } from '../util'
@@ -14,6 +15,7 @@ const CATS = ['Rent', 'Salary', 'Electricity', 'Transport', 'Office supplies', '
 const blank = () => ({ date: today(), category: 'General', payee: '', amount: '', gst_amount: '', mode: 'Cash', notes: '' })
 
 export default function Expenses() {
+  const { has } = usePlan()
   const role = useAuth().me?.user.role
   const [scanning, setScanning] = useState(false), [scanWarn, setScanWarn] = useState([])
   const [rows, setRows] = useState(null), [f, setF] = useState(() => (new URLSearchParams(window.location.search).get('new') ? blank() : null)), [err, setErr] = useState('')
@@ -28,7 +30,7 @@ export default function Expenses() {
   const byCat = Object.entries((rows || []).reduce((m, r) => ({ ...m, [r.category]: (m[r.category] || 0) + r.amount }), {})).sort((a, b) => b[1] - a[1])
   return (
     <>
-      <div className="pagehead"><h1>Expenses</h1><div className="row">{can(role, 'scanExpense') && <button className="btn" onClick={() => setScanning(true)}><Icon name="camera" /> Scan bill</button>}<button className="btn primary" onClick={() => { setScanWarn([]); setF(blank()) }}>+ Add expense</button></div></div>
+      <div className="pagehead"><h1>Expenses</h1><div className="row">{can(role, 'scanExpense') && has('scan') && <button className="btn" onClick={() => setScanning(true)}><Icon name="camera" /> Scan bill</button>}<button className="btn primary" onClick={() => { setScanWarn([]); setF(blank()) }}>+ Add expense</button></div></div>
       {err && !f && <div className="alert err">{err}</div>}
       <div className="mb"><DateRange value={rng} onChange={setRng} /></div>
       <div className="grid g4 mb">

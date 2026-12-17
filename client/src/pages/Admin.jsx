@@ -15,6 +15,15 @@ export default function Admin() {
     setErr(''); setMsg('')
     try { await fn(); setMsg(ok); list.reload(); stats.reload(); return true } catch (e) { setErr(e.message); return false }
   }
+  const setPlan = (b, plan) => {
+    let until = ''
+    if (plan !== 'free') {
+      const a = prompt(`Active until (YYYY-MM-DD). Leave empty for no end date.`, '')
+      if (a === null) return
+      until = a.trim()
+    }
+    run(() => api.post(`/admin/businesses/${b.id}/plan`, { plan, until: until || null }), `${b.company || b.email} is now on the ${plan} plan.`)
+  }
   const toggle = (b) => {
     const suspend = !b.disabled
     if (suspend && !confirm(`Suspend ${b.company || b.email}? They and their team will be logged out and blocked.`)) return
@@ -36,11 +45,12 @@ export default function Admin() {
       <div className="toolbar"><input placeholder="Search business, owner, email or GSTIN…" value={q} onChange={(e) => setQ(e.target.value)} /></div>
       <div className="card tbl">
         {!list.data ? <div className="empty">Loading…</div> : list.data.length === 0 ? <div className="empty"><b>No businesses found</b></div> : (
-          <table><thead><tr><th>Business</th><th>Owner</th><th>GSTIN / State</th><th className="right">Team</th><th className="right">Docs</th><th>Last activity</th><th>Joined</th><th>Status</th><th /></tr></thead>
+          <table><thead><tr><th>Business</th><th>Owner</th><th>GSTIN / State</th><th className="right">Team</th><th className="right">Docs</th><th>Last activity</th><th>Joined</th><th>Plan</th><th>Status</th><th /></tr></thead>
             <tbody>{list.data.map((b) => (
               <tr key={b.id}><td><b>{b.company || '—'}</b></td><td>{b.owner_name}<div className="small muted">{b.email}</div></td>
                 <td>{b.gstin || '—'}<div className="small muted">{b.state}</div></td><td className="right">{b.team}</td><td className="right">{b.documents}</td>
                 <td>{fmtDate(b.last_activity)}</td><td>{fmtDate(b.created_at)}</td>
+                <td><select value={b.plan} onChange={(e) => setPlan(b, e.target.value)} aria-label={`Plan for ${b.company || b.email}`}><option value="free">Free</option><option value="business">Business</option><option value="pro">Pro</option></select>{b.plan_until && <div className="small muted">until {fmtDate(b.plan_until)}</div>}</td>
                 <td><span className={'badge ' + (b.disabled ? 'unpaid' : 'paid')}>{b.disabled ? 'suspended' : 'active'}</span></td>
                 <td className="right nowrap"><button className="btn sm" onClick={() => setReset({ id: b.id, email: b.email, password: '' })}>Reset password</button> <button className={'btn sm ' + (b.disabled ? '' : 'danger')} onClick={() => toggle(b)}>{b.disabled ? 'Reactivate' : 'Suspend'}</button></td></tr>))}</tbody></table>)}
       </div>
