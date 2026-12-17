@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { addDays, nextDate } from '../src/recurring.js';
+process.env.DB_FILE = ':memory:'; // pure date maths, but recurring.js loads the database module
+const { addDays, nextDate } = await import('../src/recurring.js');
 
 test('nextDate: weekly, monthly keeps the original day, quarterly, yearly incl. leap day', () => {
   assert.equal(nextDate('2026-12-30', 'weekly'), '2027-01-06');
