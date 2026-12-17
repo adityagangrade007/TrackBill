@@ -14,6 +14,7 @@ async function req(method, path, body, withMeta) {
   if (res.status === 403 && /suspended/i.test(data.error || '') && getToken()) {
     setToken(null); sessionStorage.setItem('tb_notice', data.error); window.location.href = '/login'
   }
+  if (res.status === 402 && data.upgrade) window.dispatchEvent(new CustomEvent('tb:upgrade', { detail: data })) // the app shows an upgrade pop-up
   if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
   if (withMeta) return { data, total: Number(res.headers.get('X-Total-Count') || 0), sum: Number(res.headers.get('X-Total-Sum') || 0) };
   return data;

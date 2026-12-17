@@ -13,6 +13,7 @@ import { DOCS, DOC_ICON, can } from '../util'
 import { applyTheme, clearTheme } from '../theme'
 import { watchTables } from '../stackTables'
 import { usePlan } from '../plan.js'
+import UpgradeModal from './UpgradeModal'
 
 // Text is wrapped so the collapsed (icons-only) sidebar can hide it; the label stays available as a tooltip.
 const Item = ({ to, children, end, lock }) => {
@@ -109,6 +110,7 @@ export default function Layout() {
           {/* Only this area changes between pages. key resets a crashed page when you navigate away from it. */}
           <ErrorBoundary key={loc.key}><Suspense fallback={<div className="empty">Loading…</div>}><Outlet /></Suspense></ErrorBoundary>
         </div>
+        <UpgradeModal />
         <nav className="tabbar noprint" aria-label="Main" onClick={(e) => e.stopPropagation()}>
           {tabs.map((t) => <NavLink key={t.to} to={t.to} end={t.end}><Icon name={t.icon} size={22} /><span>{t.label}</span></NavLink>)}
           <button type="button" className={open ? 'on' : ''} onClick={() => setOpen(!open)} aria-label="More menu"><Icon name="menu" size={22} /><span>More</span></button>

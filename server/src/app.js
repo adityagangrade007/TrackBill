@@ -52,7 +52,7 @@ const recordFailure = (key) => {
 
 const wrap = (fn) => async (req, res) => {
   try { const r = await fn(req, res); if (r !== undefined && !res.headersSent) res.json(r); }
-  catch (e) { if (!e.status || e.status >= 500) console.error(e); res.status(e.status || 500).json({ error: e.message || 'Server error' }); }
+  catch (e) { if (!e.status || e.status >= 500) console.error(e); res.status(e.status || 500).json({ error: e.message || 'Server error', ...(e.upgrade ? { upgrade: true, feature: e.feature, need: e.need } : {}) }); }
 };
 const bad = (msg, status = 400) => Object.assign(new Error(msg), { status });
 const today = () => new Date().toISOString().slice(0, 10);
@@ -457,7 +457,7 @@ app.post('/api/users', wrap(async (req) => {
   if (password.length < 6) throw bad('Password must be at least 6 characters');
   if (await db.prepare('SELECT 1 FROM users WHERE email=?').get(email.toLowerCase())) throw bad('Email already registered', 409);
   const max = PLANS[req.plan].users;
-  if ((await db.prepare('SELECT COUNT(*) c FROM users WHERE id=? OR owner_id=?').get(req.uid, req.uid)).c >= max) throw bad(`The ${PLANS[req.plan].name} plan includes ${max} user${max > 1 ? 's' : ''}. Upgrade your plan to add more team members.`, 402);
+  if ((await db.prepare('SELECT COUNT(*) c FROM users WHERE id=? OR owner_id=?').get(req.uid, req.uid)).c >= max) throw Object.assign(bad(`The ${PLANS[req.plan].name} plan includes ${max} user${max > 1 ? 's' : ''}. Upgrade your plan to add more team members.`, 402), { upgrade: true, feature: 'users', need: req.plan === 'free' ? 'business' : 'pro' });
   const r = await db.prepare('INSERT INTO users(name,email,password_hash,owner_id,role) VALUES(?,?,?,?,?)').run(name, email.toLowerCase(), bcrypt.hashSync(password, 10), req.uid, role);
   return { id: Number(r.lastInsertRowid), name, email: email.toLowerCase(), role };
 }));
@@ -752,7 +752,7 @@ async function checkDocQuota(uid) {
   const owner = await getUser(uid);
   const plan = owner?.is_superadmin ? 'pro' : effectivePlan(owner, localToday());
   const max = PLANS[plan].docsPerMonth;
-  if (max != null && await docsThisMonth(uid) >= max) throw bad(`The Free plan allows ${max} documents a month and you have used them all. Upgrade your plan to create more.`, 402);
+  if (max != null && await docsThisMonth(uid) >= max) throw Object.assign(bad(`The Free plan allows ${max} documents a month and you have used them all. Upgrade your plan to create more.`, 402), { upgrade: true, feature: 'docs', need: 'business' });
 }
 
 async function saveDoc(uid, b, existingId, { stock = true } = {}) {
