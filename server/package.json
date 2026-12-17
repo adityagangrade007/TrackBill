@@ -14,12 +14,17 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.19.0",
-    "@libsql/client": "^0.18.0",
+    "@electric-sql/pglite": "^0.6.3",
     "bcryptjs": "^2.4.3",
     "compression": "^1.8.2",
     "cors": "^2.8.5",
     "express": "^4.19.2",
     "jsonwebtoken": "^9.0.2",
+    "pg": "^8.23.1",
     "web-push": "^4.0.0"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite-socket": "^0.3.4",
+    "@libsql/client": "^0.18.0"
   }
 }

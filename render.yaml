@@ -15,10 +15,8 @@ services:
         value: production
       - key: JWT_SECRET
         generateValue: true
-      # Database (Turso). Create at turso.tech, then paste the URL and token in the Render dashboard.
-      - key: TURSO_DATABASE_URL
-        sync: false
-      - key: TURSO_AUTH_TOKEN
+      # Database (Supabase Postgres). Paste the "Connection pooling" string from Supabase > Connect in the Render dashboard.
+      - key: DATABASE_URL
         sync: false
       # Optional: turns on "Scan" (OCR of bills and receipts via Claude). Leave blank to keep the feature off.
       - key: ANTHROPIC_API_KEY

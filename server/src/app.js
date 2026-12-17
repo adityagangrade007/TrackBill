@@ -322,7 +322,7 @@ app.get('/api/admin/stats', wrap(async (req) => {
     documents: await c('SELECT COUNT(*) v FROM documents'),
     invoiceValue: r2(await c("SELECT COALESCE(SUM(total),0) v FROM documents WHERE type='invoice'")),
     activeLast30: await c('SELECT COUNT(DISTINCT user_id) v FROM documents WHERE date>=?', d30),
-    signupsLast7: await c('SELECT COUNT(*) v FROM users WHERE owner_id IS NULL AND is_superadmin=0 AND date(created_at)>=?', d7),
+    signupsLast7: await c('SELECT COUNT(*) v FROM users WHERE owner_id IS NULL AND is_superadmin=0 AND substr(created_at,1,10)>=?', d7),
   };
 }));
 app.get('/api/admin/businesses', wrap(async (req) => {
