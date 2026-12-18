@@ -160,6 +160,12 @@ CREATE TABLE IF NOT EXISTS plan_orders (
   created_at TEXT DEFAULT to_char(now() at time zone 'utc','YYYY-MM-DD HH24:MI:SS'), paid_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_plan_orders_user ON plan_orders(user_id);
+CREATE TABLE IF NOT EXISTS plan_events (
+  id SERIAL PRIMARY KEY, user_id INTEGER NOT NULL, kind TEXT NOT NULL, from_plan TEXT, to_plan TEXT, until TEXT, amount DOUBLE PRECISION,
+  actor TEXT NOT NULL DEFAULT 'system', note TEXT, created_at TEXT DEFAULT to_char(now() at time zone 'utc','YYYY-MM-DD HH24:MI:SS')
+);
+CREATE INDEX IF NOT EXISTS idx_plan_events_user ON plan_events(user_id);
+ALTER TABLE plan_events ENABLE ROW LEVEL SECURITY;
 ALTER TABLE plan_orders ENABLE ROW LEVEL SECURITY;
 ALTER TABLE users ENABLE ROW LEVEL SECURITY;
 ALTER TABLE companies ENABLE ROW LEVEL SECURITY;
@@ -191,6 +197,7 @@ const MIGRATIONS = [
   'ALTER TABLE users ADD COLUMN IF NOT EXISTS plan TEXT',
   'ALTER TABLE users ADD COLUMN IF NOT EXISTS plan_until TEXT',
   'ALTER TABLE users ADD COLUMN IF NOT EXISTS plan_remind TEXT',
+  "INSERT INTO plan_events(user_id,kind,to_plan,actor,created_at) SELECT id,'joined',COALESCE(plan,'free'),'system',created_at FROM users WHERE owner_id IS NULL AND is_superadmin=0 AND NOT EXISTS (SELECT 1 FROM plan_events e WHERE e.user_id=users.id AND e.kind='joined')",
   // accounts that existed before plans were introduced keep full access (new sign-ups start on Free)
   "UPDATE users SET plan='pro' WHERE plan IS NULL",
 ];

@@ -1155,3 +1155,26 @@ test('AI assistant: warns when the business does not charge GST and flags a cust
     assert.equal(r2.taxed, true); assert.ok(!r2.warnings.some((w) => /Non-GST/.test(w)));
   } finally { assistant.override = null; }
 });
+
+test('subscription history: sign-up, admin change, payment, expiry and suspension are recorded for the super admin', async () => {
+  const { runPlanReminders } = await import('../src/app.js');
+  const boss = (await call('POST', '/auth/login', { body: { email: 'boss@platform.in', password: 'bossPass123' } })).body.token;
+  const { token, email } = await signup('History Co', 'free');
+  const uid = (await db.prepare('SELECT id FROM users WHERE email=?').get(email)).id;
+  assert.equal((await call('GET', '/admin/plan-events', { token })).status, 403); // owners cannot read it
+  await call('POST', `/admin/businesses/${uid}/plan`, { token: boss, body: { plan: 'business', until: '2031-03-01' } });
+  await call('POST', `/admin/businesses/${uid}/suspend`, { token: boss, body: { suspended: true } });
+  await call('POST', `/admin/businesses/${uid}/suspend`, { token: boss, body: { suspended: false } });
+  await db.prepare('UPDATE users SET plan_until=? WHERE id=?').run('2020-01-01', uid);
+  await runPlanReminders('2030-01-01'); await runPlanReminders('2030-01-02'); // expiry is logged once
+  const ev = (await call('GET', `/admin/plan-events?user=${uid}`, { token: boss })).body;
+  assert.deepEqual(ev.map((e) => e.kind).reverse(), ['joined', 'admin_change', 'suspended', 'reactivated', 'expired']);
+  const ch = ev.find((e) => e.kind === 'admin_change'); assert.deepEqual([ch.from_plan, ch.to_plan, ch.until, ch.actor], ['free', 'business', '2031-03-01', 'admin']);
+  assert.equal((await call('GET', `/admin/plan-events?kind=expired&user=${uid}`, { token: boss })).body.length, 1);
+  // a payment shows up as paid with its amount
+  await db.prepare("INSERT INTO plan_orders(user_id,plan,amount,order_id) VALUES(?,?,?,?)").run(uid, 'pro', 5999, 'order_HIST');
+  const raw = JSON.stringify({ event: 'payment.captured', payload: { payment: { entity: { id: 'pay_H1', order_id: 'order_HIST' } } } });
+  assert.equal((await fetch(base + '/billing/webhook', { method: 'POST', headers: { 'x-razorpay-signature': sign(raw, 'whsec') }, body: raw })).status, 200);
+  const paid = (await call('GET', `/admin/plan-events?kind=paid&user=${uid}`, { token: boss })).body;
+  assert.equal(paid.length, 1); assert.deepEqual([paid[0].to_plan, paid[0].amount, paid[0].actor, paid[0].note], ['pro', 5999, 'owner', 'pay_H1']);
+});

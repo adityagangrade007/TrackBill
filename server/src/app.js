@@ -86,6 +86,7 @@ app.post('/api/auth/register', wrap(async (req) => {
   const id = await tx(async () => {
     const r = await db.prepare("INSERT INTO users(name,email,password_hash,plan) VALUES(?,?,?,'free')").run(name, email.toLowerCase(), bcrypt.hashSync(password, 10));
     await db.prepare('INSERT INTO companies(user_id,name) VALUES(?,?)').run(r.lastInsertRowid, company || name);
+    await logPlan(Number(r.lastInsertRowid), 'joined', { to: 'free', actor: 'owner' });
     return Number(r.lastInsertRowid);
   });
   const u = await db.prepare('SELECT * FROM users WHERE id=?').get(id);
@@ -156,6 +157,9 @@ app.get('/api/public/:token', wrap(async (req) => {
 
 // ---------- plan payments (Razorpay) ----------
 // Marks a paid order as done and gives the business its plan for a year. Safe to call twice (browser and webhook both do).
+// Subscription history shown to the super admin (Activity page): who joined, paid, was changed by an admin, expired, suspended.
+const logPlan = (userId, kind, o = {}) => db.prepare('INSERT INTO plan_events(user_id,kind,from_plan,to_plan,until,amount,actor,note) VALUES(?,?,?,?,?,?,?,?)')
+  .run(userId, kind, o.from ?? null, o.to ?? null, o.until ?? null, o.amount ?? null, o.actor || 'system', o.note ?? null);
 async function activatePlan(order, paymentId) {
   return await tx(async () => {
     const claim = await db.prepare("UPDATE plan_orders SET status='paid', payment_id=?, paid_at=? WHERE id=? AND status='created'").run(paymentId, new Date().toISOString().slice(0, 19).replace('T', ' '), order.id);
@@ -166,6 +170,7 @@ async function activatePlan(order, paymentId) {
     const until = addYear(base);
     await db.prepare('UPDATE users SET plan=?, plan_until=? WHERE id=?').run(order.plan, until, order.user_id);
     await db.prepare('UPDATE plan_orders SET valid_until=? WHERE id=?').run(until, order.id);
+    await logPlan(order.user_id, owner.plan === order.plan && owner.plan_until && owner.plan_until >= t ? 'renewed' : 'paid', { from: owner.plan || 'free', to: order.plan, until, amount: order.amount, actor: 'owner', note: paymentId });
     userCache.delete(order.user_id);
     return true;
   });
@@ -308,9 +313,18 @@ app.post('/api/push/subscribe', wrap(async (req) => { await saveSubscription(req
 app.post('/api/push/unsubscribe', wrap(async (req) => { await removeSubscription(req.userId, req.body?.endpoint); return { ok: true }; }));
 app.post('/api/push/test', wrap(async (req) => { const sent = await sendTest(req.userId); if (!sent) throw bad('No subscribed device found. Turn alerts on first.'); return { sent }; }));
 export const runPushDigest = () => runDigest();
+// Writes one "expired" entry per ended plan so the admin history shows when a business fell back to Free.
+async function recordExpiries(today) {
+  const rows = await db.prepare("SELECT id,plan,plan_until FROM users WHERE owner_id IS NULL AND is_superadmin=0 AND plan IN ('business','pro') AND plan_until IS NOT NULL AND plan_until<?").all(today);
+  for (const u of rows) {
+    if (await db.prepare("SELECT 1 FROM plan_events WHERE user_id=? AND kind='expired' AND until=?").get(u.id, u.plan_until)) continue;
+    await logPlan(u.id, 'expired', { from: u.plan, to: 'free', until: u.plan_until });
+  }
+}
 // Plan expiry emails to business owners: once when 7 days or fewer remain, once after it has ended (within 30 days).
 // plan_remind remembers what was sent for the current end date, so a renewal (new end date) starts fresh.
 export async function runPlanReminders(today = localToday()) {
+  await recordExpiries(today).catch((e) => console.error('plan expiry log failed:', e.message));
   if (!mailEnabled() && process.env.NODE_ENV !== 'test') return 0;
   const day = (d) => Date.parse(d + 'T00:00:00Z') / 864e5;
   const rows = await db.prepare("SELECT id,name,email,plan,plan_until,plan_remind FROM users WHERE owner_id IS NULL AND is_superadmin=0 AND disabled=0 AND plan IN ('business','pro') AND plan_until IS NOT NULL").all();
@@ -478,6 +492,14 @@ app.get('/api/admin/businesses', wrap(async (req) => {
     WHERE u.owner_id IS NULL AND u.is_superadmin=0 AND (u.email LIKE ? OR u.name LIKE ? OR c.name LIKE ? OR c.gstin LIKE ?)
     ORDER BY u.id DESC`).all(q, q, q, q);
 }));
+app.get('/api/admin/plan-events', wrap(async (req) => {
+  needSuper(req);
+  const kind = String(req.query.kind || ''), uid = Number(req.query.user) || 0, q = `%${req.query.q || ''}%`;
+  return await db.prepare(`SELECT e.id, e.user_id, e.kind, e.from_plan, e.to_plan, e.until, e.amount, e.actor, e.note, e.created_at, u.email, u.name owner_name, COALESCE(u.plan,'free') current_plan, u.plan_until current_until, c.name company
+    FROM plan_events e JOIN users u ON u.id=e.user_id LEFT JOIN companies c ON c.user_id=u.id
+    WHERE (?='' OR e.kind=?) AND (?=0 OR e.user_id=?) AND (u.email LIKE ? OR u.name LIKE ? OR c.name LIKE ?)
+    ORDER BY e.id DESC LIMIT 300`).all(kind, kind, uid, uid, q, q, q);
+}));
 app.get('/api/admin/payments', wrap(async (req) => {
   needSuper(req);
   return await db.prepare(`SELECT o.id, o.plan, o.amount, o.status, o.payment_id, o.paid_at, o.created_at, o.valid_until, u.email, c.name company
@@ -497,6 +519,7 @@ app.post('/api/admin/businesses/:id/plan', wrap(async (req) => {
   const until = req.body.until ? String(req.body.until) : null;
   if (until && !/^\d{4}-\d{2}-\d{2}$/.test(until)) throw bad('End date must be a valid date');
   await db.prepare('UPDATE users SET plan=?, plan_until=? WHERE id=?').run(plan, plan === 'free' ? null : until, u.id);
+  await logPlan(u.id, 'admin_change', { from: effectivePlan(u, localToday()), to: plan, until: plan === 'free' ? null : until, actor: 'admin' });
   userCache.delete(u.id);
   return { ok: true };
 }));
@@ -505,6 +528,7 @@ app.post('/api/admin/businesses/:id/suspend', wrap(async (req) => {
   if (u.owner_id) throw bad('Pick the business owner account', 400);
   const flag = req.body.suspended ? 1 : 0;
   await db.prepare('UPDATE users SET disabled=? WHERE id=? OR owner_id=?').run(flag, u.id, u.id);
+  await logPlan(u.id, flag ? 'suspended' : 'reactivated', { to: effectivePlan(u, localToday()), actor: 'admin' });
   userCache.clear();
   return { ok: true, suspended: !!flag };
 }));

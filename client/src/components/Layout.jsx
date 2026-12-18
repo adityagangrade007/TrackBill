@@ -62,6 +62,7 @@ export default function Layout() {
             <h6>{t('Platform')}</h6>
             <Item to="/app/admin" end><Icon name="shield" /> {t('Platform admin')}</Item>
             <Item to="/app/admin/plans"><Icon name="wallet" /> {t('Plans')}</Item>
+            <Item to="/app/admin/activity"><Icon name="history" /> Subscription activity</Item>
           </>
         ) : role === 'sales' ? null : (
           <Item to="/app" end><Icon name="dashboard" /> {t('Dashboard')}</Item>

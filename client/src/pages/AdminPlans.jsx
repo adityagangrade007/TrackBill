@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import PlanModal from '../components/PlanModal'
 import { useApi, useDebounced } from '../useApi'
 import { fmtDate, inr0 } from '../util'
@@ -34,7 +35,7 @@ export default function AdminPlans() {
                 <td><span className={'planpill ' + b.plan}>{NAMES[b.plan]}</span></td>
                 <td>{b.plan === 'free' ? <span className="muted">—</span> : b.plan_until ? fmtDate(b.plan_until) : <span className="muted">No end date</span>}</td>
                 <td className="right">{b.team}</td><td className="right">{b.documents}</td>
-                <td className="right"><button className="btn sm" onClick={() => setBox(b)}>Change plan</button></td></tr>))}</tbody></table>)}
+                <td className="right nowrap"><Link className="btn sm" to={`/app/admin/activity?user=${b.id}`}>History</Link> <button className="btn sm" onClick={() => setBox(b)}>Change plan</button></td></tr>))}</tbody></table>)}
       </div>
       <h3 className="mt">Recent payments</h3>
       <div className="card tbl">
