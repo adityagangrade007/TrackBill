@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../auth";
+import { api } from "../api";
 import Icon from "../components/Icon";
 import PasswordInput from "../components/PasswordInput";
 import Logo from "../components/Logo";
@@ -108,10 +109,56 @@ export function Login() {
             onChange={(e) => setF({ ...f, password: e.target.value })}
           />
         </div>
+        <div style={{ textAlign: "right", marginTop: -6 }}>
+          <Link to="/forgot-password" className="small">Forgot password?</Link>
+        </div>
         <button className="btn primary lg" disabled={busy}>
           {busy ? "Logging in…" : "Log in"}
         </button>
       </form>
+    </Shell>
+  );
+}
+
+export function ForgotPassword() {
+  const [email, setEmail] = useState(""), [err, setErr] = useState(""), [busy, setBusy] = useState(false), [sent, setSent] = useState(false);
+  const submit = async (e) => {
+    e.preventDefault(); setErr(""); setBusy(true);
+    try { await api.post("/auth/forgot", { email }); setSent(true); } catch (x) { setErr(x.message); } finally { setBusy(false); }
+  };
+  return (
+    <Shell title="Forgot password?" sub="We will email you a link to choose a new one." foot={<Link to="/login">Back to log in</Link>}>
+      {sent ? (
+        <div className="alert ok">If an account exists for <b>{email}</b>, a reset link is on its way. It works for 1 hour. Check your spam folder too.</div>
+      ) : (
+        <form onSubmit={submit} className="grid">
+          {err && <div className="alert err">{err}</div>}
+          <div><label className="f">Email</label><input type="email" required autoFocus value={email} onChange={(e) => setEmail(e.target.value)} /></div>
+          <button className="btn primary lg" disabled={busy}>{busy ? "Sending…" : "Send reset link"}</button>
+        </form>
+      )}
+    </Shell>
+  );
+}
+
+export function ResetPassword() {
+  const token = new URLSearchParams(window.location.search).get("token") || "";
+  const [pw, setPw] = useState(""), [err, setErr] = useState(""), [busy, setBusy] = useState(false), [done, setDone] = useState(false);
+  const submit = async (e) => {
+    e.preventDefault(); setErr(""); setBusy(true);
+    try { await api.post("/auth/reset", { token, password: pw }); setDone(true); } catch (x) { setErr(x.message); } finally { setBusy(false); }
+  };
+  return (
+    <Shell title="Choose a new password" sub="Use at least 6 characters." foot={<Link to="/login">Back to log in</Link>}>
+      {done ? (
+        <div className="grid"><div className="alert ok">Your password has been changed.</div><Link to="/login" className="btn primary lg" style={{ textAlign: "center" }}>Log in</Link></div>
+      ) : (
+        <form onSubmit={submit} className="grid">
+          {err && <div className="alert err">{err}</div>}
+          <div><label className="f">New password</label><PasswordInput required minLength={6} autoFocus autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} /></div>
+          <button className="btn primary lg" disabled={busy || !token}>{busy ? "Saving…" : "Change password"}</button>
+        </form>
+      )}
     </Shell>
   );
 }

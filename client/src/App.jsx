@@ -6,6 +6,8 @@ import ErrorBoundary from './components/ErrorBoundary'
 import Landing from './pages/Landing'
 import { Gate } from './components/Upgrade'
 
+const ForgotPassword = lazy(() => import('./pages/Auth').then((m) => ({ default: m.ForgotPassword })))
+const ResetPassword = lazy(() => import('./pages/Auth').then((m) => ({ default: m.ResetPassword })))
 const Login = lazy(() => import('./pages/Auth').then((m) => ({ default: m.Login })))
 const Signup = lazy(() => import('./pages/Auth').then((m) => ({ default: m.Signup })))
 const Layout = lazy(() => import('./components/Layout'))
@@ -81,6 +83,8 @@ export default function App() {
       <Routes>
         <Route path="/" element={<Landing />} />
         <Route path="/share/:token" element={<PublicDoc />} />
+        <Route path="/forgot-password" element={<ForgotPassword />} />
+        <Route path="/reset-password" element={<ResetPassword />} />
         <Route path="/login" element={getToken() ? <Navigate to="/app" replace /> : <Login />} />
         <Route path="/signup" element={getToken() ? <Navigate to="/app" replace /> : <Signup />} />
         <Route path="/app" element={guard(<Layout />)}>

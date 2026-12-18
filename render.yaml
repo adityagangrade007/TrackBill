@@ -25,6 +25,11 @@ services:
         sync: false
       - key: RAZORPAY_WEBHOOK_SECRET
         sync: false
+      # Optional: password-reset email (free Brevo account). MAIL_FROM must be a sender verified in Brevo.
+      - key: BREVO_API_KEY
+        sync: false
+      - key: MAIL_FROM
+        sync: false
       # Optional: turns on "Scan" (OCR of bills and receipts via Claude). Leave blank to keep the feature off.
       - key: ANTHROPIC_API_KEY
         sync: false

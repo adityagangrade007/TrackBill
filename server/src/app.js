@@ -19,6 +19,7 @@ import { subscribe } from './realtime.js';
 import { pushReady, removeSubscription, runDigest, saveSubscription, sendTest } from './push.js';
 import { DOC_TYPES, computeTotals, fiscalYear, r2 } from './gst.js';
 import * as books from './accounting.js';
+import { mailEnabled, sendMail, resetEmail } from './mail.js';
 import { PRICES, addYear, billingEnabled, createOrder, verifyPayment, verifyWebhook } from './billing.js';
 
 if (process.env.NODE_ENV === 'production' && !process.env.JWT_SECRET) throw new Error('JWT_SECRET must be set in production');
@@ -98,6 +99,36 @@ app.post('/api/auth/login', wrap(async (req) => {
   failures.delete(key);
   if (u.disabled) throw bad('This account is suspended. Please contact support.', 403);
   return { token: sign(u), user: publicUser(u) };
+}));
+
+// Password reset by email. The link holds a signed token tied to the current password hash, so it works once
+// (changing the password invalidates it) and expires after 1 hour.
+const resets = new Map();
+app.post('/api/auth/forgot', wrap(async (req) => {
+  const email = String(req.body.email || '').trim().toLowerCase();
+  if (!email) throw bad('Enter your email address');
+  if (!mailEnabled() && process.env.NODE_ENV !== 'test') throw bad('Email is not set up on this server yet. Ask your platform admin to reset your password.', 503);
+  const key = `${req.ip}|${email}`, r = resets.get(key);
+  if (r && Date.now() - r.first < 15 * 60e3 && r.count >= 3) throw bad('Too many requests. Try again in 15 minutes.', 429);
+  resets.set(key, !r || Date.now() - r.first >= 15 * 60e3 ? { count: 1, first: Date.now() } : { ...r, count: r.count + 1 });
+  const u = await db.prepare('SELECT * FROM users WHERE email=?').get(email);
+  if (u && !u.disabled) {
+    const token = jwt.sign({ id: u.id, ph: u.password_hash.slice(-12), purpose: 'reset' }, SECRET, { expiresIn: '1h' });
+    const base = process.env.APP_URL || process.env.RENDER_EXTERNAL_URL || `${req.protocol}://${req.get('host')}`;
+    const m = resetEmail(u.name, `${base.replace(/\/$/, '')}/reset-password?token=${encodeURIComponent(token)}`);
+    try { await sendMail({ to: u.email, ...m }); } catch (e) { console.error('reset email failed:', e.message); throw bad('Could not send the email right now. Please try again later.', 502); }
+  }
+  return { ok: true }; // same answer whether or not the account exists
+}));
+app.post('/api/auth/reset', wrap(async (req) => {
+  const password = String(req.body.password || '');
+  if (password.length < 6) throw bad('Password must be at least 6 characters');
+  let t; try { t = jwt.verify(String(req.body.token || ''), SECRET); } catch { throw bad('This reset link is invalid or has expired. Request a new one.', 400); }
+  const u = t.purpose === 'reset' && await db.prepare('SELECT * FROM users WHERE id=?').get(t.id);
+  if (!u || u.password_hash.slice(-12) !== t.ph) throw bad('This reset link is invalid or has expired. Request a new one.', 400);
+  await db.prepare('UPDATE users SET password_hash=? WHERE id=?').run(bcrypt.hashSync(password, 10), u.id);
+  userCache.delete(u.id);
+  return { ok: true };
 }));
 
 app.get('/api/public/:token', wrap(async (req) => {

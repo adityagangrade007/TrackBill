@@ -1,7 +1,7 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 
-process.env.DB_FILE = ':memory:';
+process.env.DB_FILE = ':memory:'; process.env.NODE_ENV = 'test';
 process.env.SUPERADMIN_EMAIL = 'Boss@Platform.IN';
 process.env.SUPERADMIN_PASSWORD = 'bossPass123';
 process.env.RAZORPAY_KEY_ID = 'rzp_test_key'; process.env.RAZORPAY_KEY_SECRET = 'rzp_secret'; process.env.RAZORPAY_WEBHOOK_SECRET = 'whsec';
@@ -945,4 +945,24 @@ test('billing: paying for a plan (Razorpay) activates it for a year, once', asyn
   assert.equal(t.status, 200);
   const tt = (await call('POST', '/auth/login', { body: { email: 'billteam@t.in', password: 'secret1' } })).body.token;
   assert.equal((await call('GET', '/billing', { token: tt })).status, 403);
+});
+
+test('password reset by email: link works once, expires with a new password, never reveals accounts', async () => {
+  const { outbox } = await import('../src/mail.js');
+  const { email } = await signup('Reset Co');
+  // unknown email gets the same answer and no mail
+  const before = outbox.length;
+  assert.equal((await call('POST', '/auth/forgot', { body: { email: 'nobody@nowhere.in' } })).status, 200);
+  assert.equal(outbox.length, before);
+  assert.equal((await call('POST', '/auth/forgot', { body: { email } })).status, 200);
+  const mail = outbox.at(-1); assert.equal(mail.to, email);
+  const token = decodeURIComponent(mail.text.match(/token=([^\s]+)/)[1]);
+  assert.equal((await call('POST', '/auth/reset', { body: { token, password: '123' } })).status, 400); // too short
+  assert.equal((await call('POST', '/auth/reset', { body: { token: 'junk', password: 'newpass99' } })).status, 400);
+  assert.equal((await call('POST', '/auth/reset', { body: { token, password: 'newpass99' } })).status, 200);
+  assert.equal((await call('POST', '/auth/login', { body: { email, password: 'newpass99' } })).status, 200);
+  assert.equal((await call('POST', '/auth/reset', { body: { token, password: 'again12345' } })).status, 400); // single use
+  // rate limit: 3 requests per 15 minutes
+  for (let i = 0; i < 2; i++) await call('POST', '/auth/forgot', { body: { email } });
+  assert.equal((await call('POST', '/auth/forgot', { body: { email } })).status, 429);
 });
