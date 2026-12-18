@@ -4,7 +4,7 @@ import fs from 'node:fs';
 const envFile = new URL('../.env', import.meta.url);
 if (fs.existsSync(envFile)) process.loadEnvFile(envFile);
 
-const { default: app, runDueRecurring, runPushDigest } = await import('./app.js');
+const { default: app, runDueRecurring, runPushDigest, runPlanReminders } = await import('./app.js');
 const port = process.env.PORT || 4000;
 app.listen(port, () => console.log(`TrackBill API running on http://localhost:${port}`));
 // Create any recurring invoices that are due, now and then every 30 minutes (also triggered lazily by requests, see app.js).
@@ -15,3 +15,7 @@ setInterval(tick, 30 * 60 * 1000).unref();
 const digest = () => runPushDigest().catch((e) => console.error('push digest failed:', e.message));
 setTimeout(digest, 20 * 1000).unref();
 setInterval(digest, 30 * 60 * 1000).unref();
+// Plan expiry emails (a no-op until email is configured).
+const planMail = () => runPlanReminders().catch((e) => console.error('plan reminders failed:', e.message));
+setTimeout(planMail, 40 * 1000).unref();
+setInterval(planMail, 6 * 3600 * 1000).unref();

@@ -966,3 +966,20 @@ test('password reset by email: link works once, expires with a new password, nev
   for (let i = 0; i < 2; i++) await call('POST', '/auth/forgot', { body: { email } });
   assert.equal((await call('POST', '/auth/forgot', { body: { email } })).status, 429);
 });
+
+test('plan expiry emails: sent once when 7 days remain, once after it ends, fresh after renewal', async () => {
+  const { outbox } = await import('../src/mail.js');
+  const { runPlanReminders } = await import('../src/app.js');
+  const { email } = await signup('Expiry Co', 'business');
+  const today = '2030-01-10';
+  const mine = () => outbox.filter((m) => m.to === email);
+  await db.prepare('UPDATE users SET plan_until=? WHERE email=?').run('2030-02-01', email);
+  await runPlanReminders(today); assert.equal(mine().length, 0); // far away
+  await db.prepare('UPDATE users SET plan_until=? WHERE email=?').run('2030-01-15', email);
+  await runPlanReminders(today); await runPlanReminders(today);
+  assert.equal(mine().length, 1); assert.match(mine()[0].subject, /ends in 5 days/);
+  await runPlanReminders('2030-01-16'); await runPlanReminders('2030-01-17');
+  assert.equal(mine().length, 2); assert.match(mine()[1].subject, /has ended/);
+  await db.prepare('UPDATE users SET plan_until=? WHERE email=?').run('2031-01-15', email); // renewed
+  await runPlanReminders('2031-01-12'); assert.equal(mine().length, 3);
+});

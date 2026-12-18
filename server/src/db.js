@@ -190,6 +190,7 @@ const MIGRATIONS = [
   'CREATE INDEX IF NOT EXISTS idx_docs_share ON documents(share_token)',
   'ALTER TABLE users ADD COLUMN IF NOT EXISTS plan TEXT',
   'ALTER TABLE users ADD COLUMN IF NOT EXISTS plan_until TEXT',
+  'ALTER TABLE users ADD COLUMN IF NOT EXISTS plan_remind TEXT',
   // accounts that existed before plans were introduced keep full access (new sign-ups start on Free)
   "UPDATE users SET plan='pro' WHERE plan IS NULL",
 ];

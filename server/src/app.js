@@ -19,7 +19,7 @@ import { subscribe } from './realtime.js';
 import { pushReady, removeSubscription, runDigest, saveSubscription, sendTest } from './push.js';
 import { DOC_TYPES, computeTotals, fiscalYear, r2 } from './gst.js';
 import * as books from './accounting.js';
-import { mailEnabled, sendMail, resetEmail } from './mail.js';
+import { mailEnabled, sendMail, resetEmail, planEmail } from './mail.js';
 import { PRICES, addYear, billingEnabled, createOrder, verifyPayment, verifyWebhook } from './billing.js';
 
 if (process.env.NODE_ENV === 'production' && !process.env.JWT_SECRET) throw new Error('JWT_SECRET must be set in production');
@@ -295,6 +295,25 @@ app.post('/api/push/subscribe', wrap(async (req) => { await saveSubscription(req
 app.post('/api/push/unsubscribe', wrap(async (req) => { await removeSubscription(req.userId, req.body?.endpoint); return { ok: true }; }));
 app.post('/api/push/test', wrap(async (req) => { const sent = await sendTest(req.userId); if (!sent) throw bad('No subscribed device found. Turn alerts on first.'); return { sent }; }));
 export const runPushDigest = () => runDigest();
+// Plan expiry emails to business owners: once when 7 days or fewer remain, once after it has ended (within 30 days).
+// plan_remind remembers what was sent for the current end date, so a renewal (new end date) starts fresh.
+export async function runPlanReminders(today = localToday()) {
+  if (!mailEnabled() && process.env.NODE_ENV !== 'test') return 0;
+  const day = (d) => Date.parse(d + 'T00:00:00Z') / 864e5;
+  const rows = await db.prepare("SELECT id,name,email,plan,plan_until,plan_remind FROM users WHERE owner_id IS NULL AND is_superadmin=0 AND disabled=0 AND plan IN ('business','pro') AND plan_until IS NOT NULL").all();
+  let sent = 0;
+  for (const u of rows) {
+    const left = Math.round(day(u.plan_until) - day(today));
+    if (left > 7 || left < -30) continue;
+    const key = `${u.plan_until}|${left < 0 ? 'ended' : 'soon'}`;
+    if (u.plan_remind === key) continue;
+    try {
+      await sendMail({ to: u.email, ...planEmail(u.name, PLANS[u.plan].name, u.plan_until, left) });
+      await db.prepare('UPDATE users SET plan_remind=? WHERE id=?').run(key, u.id); sent++;
+    } catch (e) { console.error('plan reminder failed:', e.message); }
+  }
+  return sent;
+}
 app.get('/api/activity/people', wrap(async (req) => await db.prepare('SELECT DISTINCT actor_id id, actor_name name FROM activity_log WHERE user_id=? ORDER BY actor_name').all(req.uid)));
 
 const monthStart = () => localToday().slice(0, 8) + '01';
