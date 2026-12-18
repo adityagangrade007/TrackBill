@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import DateInput from '../components/DateInput'
 import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom'
+import { t as tr, tl, useLang } from '../i18n'
 import { api } from '../api'
 import { useAuth } from '../auth'
 import Icon from '../components/Icon'
@@ -13,6 +14,7 @@ const blank = () => ({ item_id: '', name: '', hsn: '', unit: 'NOS', qty: 1, rate
 const plus = (days) => new Date(Date.now() + days * 864e5).toISOString().slice(0, 10)
 
 export default function DocForm() {
+  useLang()
   const { type, id } = useParams()
   const cfg = DOCS[type]
   const nav = useNavigate()
@@ -76,19 +78,19 @@ export default function DocForm() {
       nav(`/app/d/${type}/${d.id}`)
     } catch (x) { setErr(x.message); setBusy(false); window.scrollTo(0, 0) }
   }
-  if (!ready) return <div className="empty">Loading…</div>
-  const partyLabel = cfg.party === 'vendor' ? 'Vendor' : 'Customer'
+  if (!ready) return <div className="empty">{tr('Loading…')}</div>
+  const partyLabel = tr(cfg.party === 'vendor' ? 'Vendor' : 'Customer')
   return (
     <form onSubmit={save}>
-      <div className="pagehead"><h1>{id ? 'Edit' : 'New'} {cfg.label.toLowerCase()}</h1>
-        <div className="row"><button type="button" className="btn" onClick={() => nav(-1)}>Cancel</button><button className="btn primary" disabled={busy}>{busy ? 'Saving…' : 'Save ' + cfg.label.toLowerCase()}</button></div></div>
+      <div className="pagehead"><h1>{id ? tr('Editing') : tr('New')} {tl(cfg.label)}</h1>
+        <div className="row"><button type="button" className="btn" onClick={() => nav(-1)}>{tr('Cancel')}</button><button className="btn primary" disabled={busy}>{busy ? tr('Saving…') : tr('Save') + ' ' + tl(cfg.label)}</button></div></div>
       {err && <div className="alert err">{err}</div>}
       {scanned && (
         <div className="alert info">
           <b>Filled from your scan.</b> Please check every value before saving.
           {scanned.warnings?.map((w, i) => <div key={i}>• {w}</div>)}
           {!scanned.party_id && scanned.party_name && <div>• {partyLabel} “{scanned.party_name}” is not in your list. <button type="button" className="btn sm" onClick={() => setAddParty(true)}>Add {partyLabel.toLowerCase()}</button></div>}
-          <button type="button" className="btn sm" style={{ marginTop: 6 }} onClick={() => setScanned(null)}>Dismiss</button>
+          <button type="button" className="btn sm" style={{ marginTop: 6 }} onClick={() => setScanned(null)}>{tr('Dismiss')}</button>
         </div>)}
       {!me.company.state && <div className="alert info">Tip: set your business state in Settings so CGST/SGST vs IGST is chosen correctly.</div>}
       <div className="card mb">
@@ -97,20 +99,20 @@ export default function DocForm() {
             <div className="row"><select value={f.party_id} onChange={(e) => setF({ ...f, party_id: e.target.value, place_of_supply: '' })}>
               <option value="">— Walk-in / cash —</option>{parties.map((p) => <option key={p.id} value={p.id}>{p.name}{p.gstin ? ` (${p.gstin})` : ''}</option>)}</select>
               <button type="button" className="btn" onClick={() => setAddParty(true)}>+ New</button></div></div>
-          <div><label className="f">Date</label><DateInput required value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} /></div>
-          {cfg.payable ? <div><label className="f">Due date</label><DateInput min={f.date || undefined} value={f.due_date || ''} onChange={(e) => setF({ ...f, due_date: e.target.value })} /></div> : <div />}
+          <div><label className="f">{tr('Date')}</label><DateInput required value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} /></div>
+          {cfg.payable ? <div><label className="f">{tr('Due date')}</label><DateInput min={f.date || undefined} value={f.due_date || ''} onChange={(e) => setF({ ...f, due_date: e.target.value })} /></div> : <div />}
           <div><label className="f">{cfg.label} number</label><input placeholder="Auto-generated" value={f.number} onChange={(e) => setF({ ...f, number: e.target.value })} /></div>
-          <div style={{ gridColumn: 'span 2' }}><label className="f">Place of supply</label>
-            <select value={pos || ''} onChange={(e) => setF({ ...f, place_of_supply: e.target.value })}><option value="">Select state</option>{STATES.map((s) => <option key={s}>{s}</option>)}</select></div>
+          <div style={{ gridColumn: 'span 2' }}><label className="f">{tr('Place of supply')}</label>
+            <select value={pos || ''} onChange={(e) => setF({ ...f, place_of_supply: e.target.value })}><option value="">{tr('Select state')}</option>{STATES.map((s) => <option key={s}>{s}</option>)}</select></div>
           <div style={{ gridColumn: 'span 2', alignSelf: 'end' }}>{taxed ? <span className={'badge ' + (t.intra ? 'paid' : 'sent')}>{t.intra ? 'Intra-state: CGST + SGST' : 'Inter-state: IGST'}</span> : <span className="badge">No GST charged ({me.company.gst_scheme === 'composition' ? 'composition' : 'non-GST'})</span>}</div>
         </div>
       </div>
 
       <div className="card tbl keep mb" style={{ padding: 14 }}>
-        <table className="lines"><thead><tr><th style={{ minWidth: 150 }}>Item</th><th style={{ minWidth: 160 }}>Name / description</th><th>HSN/SAC</th><th className="num">Qty</th><th>Unit</th><th className="num">Rate ₹</th><th className="num">Disc %</th><th className="gst">GST %</th><th className="right">Amount</th><th /></tr></thead>
+        <table className="lines"><thead><tr><th style={{ minWidth: 150 }}>{tr('Item')}</th><th style={{ minWidth: 160 }}>{tr('Name / description')}</th><th>{tr('HSN/SAC')}</th><th className="num">{tr('Qty')}</th><th>{tr('Unit')}</th><th className="num">{tr('Rate ₹')}</th><th className="num">{tr('Disc %')}</th><th className="gst">{tr('GST %')}</th><th className="right">{tr('Amount')}</th><th /></tr></thead>
           <tbody>{lines.map((l, i) => (
             <tr key={i}>
-              <td><select value={l.item_id} onChange={(e) => pick(i, e.target.value)}><option value="">Custom</option>{canAddItem && <option value="__new">+ Add new item…</option>}{items.map((it) => <option key={it.id} value={it.id}>{it.name}</option>)}</select></td>
+              <td><select value={l.item_id} onChange={(e) => pick(i, e.target.value)}><option value="">{tr('Custom')}</option>{canAddItem && <option value="__new">+ Add new item…</option>}{items.map((it) => <option key={it.id} value={it.id}>{it.name}</option>)}</select></td>
               <td><input required value={l.name} onChange={(e) => setLine(i, { name: e.target.value })} placeholder="Item name" />{stockWarn(l) && <div className="small" style={{ color: 'var(--warn)' }}>Only {items.find((x) => x.id === Number(l.item_id)).stock} in stock</div>}</td>
               <td><input style={{ width: 86 }} value={l.hsn} onChange={(e) => setLine(i, { hsn: e.target.value })} /></td>
               <td><input className="num" type="number" min="0" step="any" required value={l.qty} onChange={(e) => setLine(i, { qty: e.target.value })} /></td>
@@ -122,23 +124,23 @@ export default function DocForm() {
               <td><button type="button" className="btn sm ghost danger" aria-label="Remove line" disabled={lines.length === 1} onClick={() => setLines(lines.filter((_, k) => k !== i))}><Icon name="x" size={15} /></button></td>
             </tr>))}</tbody></table>
         <div className="row wrap" style={{ margin: '8px 4px', gap: 8 }}>
-          <button type="button" className="btn sm" onClick={() => setLines([...lines, blank()])}>+ Add line</button>
-          {canAddItem && <button type="button" className="btn sm" onClick={() => setNewItemFor(-1)}><Icon name="plus" size={14} /> New item</button>}
+          <button type="button" className="btn sm" onClick={() => setLines([...lines, blank()])}>{tr('+ Add line')}</button>
+          {canAddItem && <button type="button" className="btn sm" onClick={() => setNewItemFor(-1)}><Icon name="plus" size={14} /> {tr('New item')}</button>}
         </div>
       </div>
 
       <div className="grid g2">
         <div className="card">
-          <label className="f">Notes</label><textarea rows="2" value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} />
-          <label className="f" style={{ marginTop: 10 }}>Terms &amp; conditions</label><textarea rows="3" value={f.terms} onChange={(e) => setF({ ...f, terms: e.target.value })} />
+          <label className="f">{tr('Notes')}</label><textarea rows="2" value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} />
+          <label className="f" style={{ marginTop: 10 }}>{tr('Terms &amp; conditions')}</label><textarea rows="3" value={f.terms} onChange={(e) => setF({ ...f, terms: e.target.value })} />
         </div>
         <div className="card totals" style={{ width: 'auto' }}>
-          <div><span>Subtotal</span><span>{inr(t.subtotal)}</span></div>
-          {t.discount_total > 0 && <div><span>Discount</span><span>− {inr(t.discount_total)}</span></div>}
-          <div><span>Taxable value</span><span>{inr(t.taxable)}</span></div>
+          <div><span>{tr('Subtotal')}</span><span>{inr(t.subtotal)}</span></div>
+          {t.discount_total > 0 && <div><span>{tr('Discount')}</span><span>− {inr(t.discount_total)}</span></div>}
+          <div><span>{tr('Taxable value')}</span><span>{inr(t.taxable)}</span></div>
           {!taxed ? null : t.intra ? <><div><span>CGST</span><span>{inr(t.cgst)}</span></div><div><span>SGST</span><span>{inr(t.sgst)}</span></div></> : <div><span>IGST</span><span>{inr(t.igst)}</span></div>}
-          {t.round_off !== 0 && <div><span>Round off</span><span>{inr(t.round_off)}</span></div>}
-          <div className="grand"><span>Total</span><span>{inr(t.total)}</span></div>
+          {t.round_off !== 0 && <div><span>{tr('Round off')}</span><span>{inr(t.round_off)}</span></div>}
+          <div className="grand"><span>{tr('Total')}</span><span>{inr(t.total)}</span></div>
         </div>
       </div>
       {newItemFor !== null && <ItemForm onClose={() => setNewItemFor(null)} onSaved={itemAdded} />}
