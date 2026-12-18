@@ -1,9 +1,15 @@
 // AI assistant that turns a typed request ("quotation for Rahul, 10 chairs at 500, 18% GST") into a quotation DRAFT.
-// Uses a free AI service: Google Gemini (key from aistudio.google.com) and/or Groq (key from console.groq.com), no card for either. If both keys are set, Gemini is tried first and Groq takes over when Gemini refuses. Nothing is saved here: the browser fills the form and the user reviews it.
+// Uses a free AI service: Google Gemini (aistudio.google.com), Groq (console.groq.com), Mistral (console.mistral.ai) or OpenRouter (openrouter.ai): all have a free tier and need no card. Every service with a key set is tried in that order until one answers. Nothing is saved here: the browser fills the form and the user reviews it.
 // Only the typed request and the draft being edited are sent to Google, never the customer list, invoices or other business data.
 import { GST_RATES, UNITS, num, text } from './importer.js';
 
-export const assistantEnabled = () => !!process.env.GEMINI_API_KEY || !!process.env.GROQ_API_KEY || !!assistant.override;
+// Free AI services that speak the common "chat completions" format, tried in this order after Gemini. Each needs only its key.
+const PROVIDERS = [
+  { name: 'Groq', key: 'GROQ_API_KEY', model: 'GROQ_MODEL', def: 'llama-3.3-70b-versatile', url: 'https://api.groq.com/openai/v1/chat/completions' },
+  { name: 'Mistral', key: 'MISTRAL_API_KEY', model: 'MISTRAL_MODEL', def: 'mistral-small-latest', url: 'https://api.mistral.ai/v1/chat/completions' },
+  { name: 'OpenRouter', key: 'OPENROUTER_API_KEY', model: 'OPENROUTER_MODEL', def: 'meta-llama/llama-3.3-70b-instruct:free', url: 'https://openrouter.ai/api/v1/chat/completions' },
+];
+export const assistantEnabled = () => PROVIDERS.some((p) => process.env[p.key]) || !!assistant.override;
 export const assistant = { override: null }; // tests (and only tests) replace the model call
 
 const str = { type: 'STRING' }, numb = { type: 'NUMBER', nullable: true };
@@ -30,27 +36,28 @@ async function callModel(prompt, draft, ctx) {
   if (assistant.override) return assistant.override(prompt, draft, ctx);
   const tries = [];
   if (process.env.GEMINI_API_KEY) tries.push(callGemini);
-  if (process.env.GROQ_API_KEY) tries.push(callGroq);
-  let last;
+  for (const p of PROVIDERS) if (process.env[p.key]) tries.push((a, b, c) => callChat(p, a, b, c));
+  const failed = [];
   for (const fn of tries) {
-    try { return await fn(prompt, draft, ctx); } catch (e) { last = e; if (e.status === 422) throw e; } // an unreadable answer is not fixed by another provider
+    try { return await fn(prompt, draft, ctx); } catch (e) { if (e.status === 422 || e.status === 429) throw e; failed.push(e); } // an unreadable answer or a busy service is not fixed by another one
   }
-  throw last;
+  if (failed.length < 2) throw failed[0];
+  throw Object.assign(new Error(`The AI assistant is not available right now. ${failed.map((e) => e.detail || e.message).join(' · ')}. You can fill the form manually.`), { status: 502 });
 }
 
-async function callGroq(prompt, draft, ctx) {
-  const model = process.env.GROQ_MODEL || 'llama-3.3-70b-versatile';
-  const r = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-    method: 'POST', headers: { authorization: `Bearer ${process.env.GROQ_API_KEY}`, 'content-type': 'application/json' },
+async function callChat(p, prompt, draft, ctx) {
+  const model = process.env[p.model] || p.def;
+  const r = await fetch(p.url, {
+    method: 'POST', headers: { authorization: `Bearer ${process.env[p.key]}`, 'content-type': 'application/json' },
     body: JSON.stringify({ model, temperature: 0.2, response_format: { type: 'json_object' }, messages: [
       { role: 'system', content: `${SYSTEM(ctx)}\nAnswer with ONLY a JSON object of this shape: {"reply": string, "party_name": string, "notes": string, "items": [{"name": string, "unit": string, "hsn": string, "qty": number, "rate": number or null, "discount_pct": number or null, "gst_rate": number or null}]}` },
       { role: 'user', content: `CURRENT DRAFT:\n${JSON.stringify(draft)}\n\nUSER REQUEST:\n${prompt}` }] }),
   });
   if (r.status === 429) throw Object.assign(new Error('The AI service is busy right now (free limit reached). Please try again in a minute.'), { status: 429 });
   if (!r.ok) {
-    const raw = (await r.text()).slice(0, 600); console.error('assistant (groq) error', r.status, raw);
+    const raw = (await r.text()).slice(0, 600); console.error(`assistant (${p.name}) error`, r.status, raw);
     let why = ''; try { why = JSON.parse(raw).error?.message || ''; } catch { why = ''; }
-    throw Object.assign(new Error(`The AI assistant is not available right now (Groq said ${r.status}${why ? ': ' + why.slice(0, 160) : ''}). You can fill the form manually.`), { status: 502 });
+    throw Object.assign(new Error(`The AI assistant is not available right now (${p.name} said ${r.status}${why ? ': ' + why.slice(0, 160) : ''}). You can fill the form manually.`), { status: 502, detail: `${p.name} said ${r.status}${why ? ': ' + why.slice(0, 120) : ''}` });
   }
   const out = (await r.json()).choices?.[0]?.message?.content || '';
   try { return JSON.parse(out); } catch { throw Object.assign(new Error('I could not understand that. Please rephrase, for example: "quotation for Rahul, 10 chairs at 500, 18% GST".'), { status: 422 }); }
@@ -74,7 +81,7 @@ async function callGemini(prompt, draft, ctx) {
   if (!r.ok) {
     const raw = (await r.text()).slice(0, 600); console.error('assistant error', r.status, raw);
     let why = ''; try { why = JSON.parse(raw).error?.message || ''; } catch { why = ''; }
-    throw Object.assign(new Error(`The AI assistant is not available right now (Google said ${r.status}${why ? ': ' + why.slice(0, 160) : ''}). You can fill the form manually.`), { status: 502 });
+    throw Object.assign(new Error(`The AI assistant is not available right now (Google said ${r.status}${why ? ': ' + why.slice(0, 160) : ''}). You can fill the form manually.`), { status: 502, detail: `Google said ${r.status}${why ? ': ' + why.slice(0, 120) : ''}` });
   }
   const j = await r.json();
   const out = j.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('') || '';

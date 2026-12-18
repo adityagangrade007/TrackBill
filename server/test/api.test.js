@@ -1091,3 +1091,23 @@ test('AI assistant: uses Groq when Gemini refuses (or is not set up)', async () 
     assert.equal((await draftFromPrompt('10 chairs at 500', {}, {})).party_name, 'Rahul'); assert.deepEqual(hosts, ['api.groq.com']);
   } finally { globalThis.fetch = prev; delete process.env.GEMINI_API_KEY; delete process.env.GROQ_API_KEY; }
 });
+
+test('AI assistant: moves on to the next free service when one fails (Groq, then Mistral, then OpenRouter)', async () => {
+  const { draftFromPrompt } = await import('../src/assistant.js');
+  process.env.GROQ_API_KEY = 'q'; process.env.MISTRAL_API_KEY = 'm'; process.env.OPENROUTER_API_KEY = 'o';
+  const prev = globalThis.fetch; const hosts = [];
+  globalThis.fetch = async (url, opts) => {
+    const h = new URL(String(url)).host; hosts.push(h);
+    if (h !== 'openrouter.ai') return new Response(JSON.stringify({ error: { message: 'nope' } }), { status: 401 });
+    assert.equal(opts.headers.authorization, 'Bearer o');
+    return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ reply: 'via openrouter', party_name: '', items: [] }) } }] }), { status: 200, headers: { 'content-type': 'application/json' } });
+  };
+  try {
+    assert.equal((await draftFromPrompt('quote something', {}, {})).reply, 'via openrouter');
+    assert.deepEqual(hosts, ['api.groq.com', 'api.mistral.ai', 'openrouter.ai']);
+    delete process.env.OPENROUTER_API_KEY; delete process.env.MISTRAL_API_KEY;
+    await assert.rejects(() => draftFromPrompt('quote something', {}, {}), (e) => /Groq said 401: nope/.test(e.message));
+    process.env.MISTRAL_API_KEY = 'm';
+    await assert.rejects(() => draftFromPrompt('quote something', {}, {}), (e) => /Groq said 401: nope · Mistral said 401: nope/.test(e.message)); // every reason is shown
+  } finally { globalThis.fetch = prev; for (const k of ['GROQ_API_KEY', 'MISTRAL_API_KEY', 'OPENROUTER_API_KEY']) delete process.env[k]; }
+});

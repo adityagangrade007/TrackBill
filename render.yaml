@@ -35,6 +35,10 @@ services:
         sync: false
       - key: GROQ_API_KEY
         sync: false
+      - key: MISTRAL_API_KEY
+        sync: false
+      - key: OPENROUTER_API_KEY
+        sync: false
       # Optional: error reporting (free Sentry plan): paste the project's DSN.
       - key: SENTRY_DSN
         sync: false
