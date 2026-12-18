@@ -7,7 +7,7 @@ import { GST_RATES, UNITS, num, text } from './importer.js';
 const PROVIDERS = [
   { name: 'Groq', key: 'GROQ_API_KEY', model: 'GROQ_MODEL', def: 'llama-3.3-70b-versatile', url: 'https://api.groq.com/openai/v1/chat/completions' },
   { name: 'Mistral', key: 'MISTRAL_API_KEY', model: 'MISTRAL_MODEL', def: 'mistral-small-latest', url: 'https://api.mistral.ai/v1/chat/completions' },
-  { name: 'OpenRouter', key: 'OPENROUTER_API_KEY', model: 'OPENROUTER_MODEL', def: 'meta-llama/llama-3.3-70b-instruct:free', url: 'https://openrouter.ai/api/v1/chat/completions' },
+  { name: 'OpenRouter', key: 'OPENROUTER_API_KEY', model: 'OPENROUTER_MODEL', def: 'openrouter/free', url: 'https://openrouter.ai/api/v1/chat/completions' },
 ];
 export const assistantEnabled = () => PROVIDERS.some((p) => process.env[p.key]) || !!assistant.override;
 export const assistant = { override: null }; // tests (and only tests) replace the model call
@@ -45,14 +45,24 @@ async function callModel(prompt, draft, ctx) {
   throw Object.assign(new Error(`The AI assistant is not available right now. ${failed.map((e) => e.detail || e.message).join(' · ')}. You can fill the form manually.`), { status: 502 });
 }
 
+// OpenRouter's free models come and go. If the chosen one is gone (404), ask OpenRouter which models are free right now and use one of those.
+async function freeOpenRouterModels() {
+  try {
+    const d = (await (await fetch('https://openrouter.ai/api/v1/models')).json()).data || [];
+    return d.filter((m) => String(m.pricing?.prompt) === '0' && String(m.pricing?.completion) === '0' && /:free$|^openrouter\/free$/.test(m.id) && (m.supported_parameters || []).includes('response_format') && !/lyria|vl:|embed|image/i.test(m.id))
+      .sort((a, b) => ((b.supported_parameters || []).includes('structured_outputs') ? 1 : 0) - ((a.supported_parameters || []).includes('structured_outputs') ? 1 : 0)).map((m) => m.id).slice(0, 3);
+  } catch { return []; }
+}
+
 async function callChat(p, prompt, draft, ctx) {
-  const model = process.env[p.model] || p.def;
-  const r = await fetch(p.url, {
+  const post = (model) => fetch(p.url, {
     method: 'POST', headers: { authorization: `Bearer ${process.env[p.key]}`, 'content-type': 'application/json' },
     body: JSON.stringify({ model, temperature: 0.2, response_format: { type: 'json_object' }, messages: [
       { role: 'system', content: `${SYSTEM(ctx)}\nAnswer with ONLY a JSON object of this shape: {"reply": string, "party_name": string, "notes": string, "items": [{"name": string, "unit": string, "hsn": string, "qty": number, "rate": number or null, "discount_pct": number or null, "gst_rate": number or null}]}` },
       { role: 'user', content: `CURRENT DRAFT:\n${JSON.stringify(draft)}\n\nUSER REQUEST:\n${prompt}` }] }),
   });
+  let r = await post(process.env[p.model] || p.def);
+  if (r.status === 404 && p.name === 'OpenRouter') for (const m of await freeOpenRouterModels()) { r = await post(m); if (r.status !== 404) break; }
   if (r.status === 429) throw Object.assign(new Error('The AI service is busy right now (free limit reached). Please try again in a minute.'), { status: 429 });
   if (!r.ok) {
     const raw = (await r.text()).slice(0, 600); console.error(`assistant (${p.name}) error`, r.status, raw);
@@ -60,7 +70,8 @@ async function callChat(p, prompt, draft, ctx) {
     throw Object.assign(new Error(`The AI assistant is not available right now (${p.name} said ${r.status}${why ? ': ' + why.slice(0, 160) : ''}). You can fill the form manually.`), { status: 502, detail: `${p.name} said ${r.status}${why ? ': ' + why.slice(0, 120) : ''}` });
   }
   const out = (await r.json()).choices?.[0]?.message?.content || '';
-  try { return JSON.parse(out); } catch { throw Object.assign(new Error('I could not understand that. Please rephrase, for example: "quotation for Rahul, 10 chairs at 500, 18% GST".'), { status: 422 }); }
+  // some free models wrap the JSON in a code fence or add a sentence around it
+  try { return JSON.parse(out.slice(out.indexOf('{'), out.lastIndexOf('}') + 1)); } catch { throw Object.assign(new Error('I could not understand that. Please rephrase, for example: "quotation for Rahul, 10 chairs at 500, 18% GST".'), { status: 422 }); }
 }
 
 async function callGemini(prompt, draft, ctx) {

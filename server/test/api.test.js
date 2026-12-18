@@ -1111,3 +1111,32 @@ test('AI assistant: moves on to the next free service when one fails (Groq, then
     await assert.rejects(() => draftFromPrompt('quote something', {}, {}), (e) => /Groq said 401: nope · Mistral said 401: nope/.test(e.message)); // every reason is shown
   } finally { globalThis.fetch = prev; for (const k of ['GROQ_API_KEY', 'MISTRAL_API_KEY', 'OPENROUTER_API_KEY']) delete process.env[k]; }
 });
+
+test('AI assistant: OpenRouter default is the free router, and a retired free model is replaced by one that is free today', async () => {
+  const { draftFromPrompt } = await import('../src/assistant.js');
+  process.env.OPENROUTER_API_KEY = 'o'; process.env.OPENROUTER_MODEL = 'gone/model:free';
+  const prev = globalThis.fetch; const models = [];
+  const ok = JSON.stringify({ choices: [{ message: { content: JSON.stringify({ reply: 'ok', party_name: '', items: [] }) } }] });
+  globalThis.fetch = async (url, opts) => {
+    if (String(url).endsWith('/models')) return new Response(JSON.stringify({ data: [
+      { id: 'paid/model', pricing: { prompt: '0.1', completion: '0.1' }, supported_parameters: ['response_format'] },
+      { id: 'vendor/plain:free', pricing: { prompt: '0', completion: '0' }, supported_parameters: [] },
+      { id: 'vendor/good:free', pricing: { prompt: '0', completion: '0' }, supported_parameters: ['response_format', 'structured_outputs'] }] }), { status: 200 });
+    const m = JSON.parse(opts.body).model; models.push(m);
+    return m === 'vendor/good:free' ? new Response(ok, { status: 200, headers: { 'content-type': 'application/json' } }) : new Response('{}', { status: 404 });
+  };
+  try {
+    assert.equal((await draftFromPrompt('quote something', {}, {})).reply, 'ok');
+    assert.deepEqual(models, ['gone/model:free', 'vendor/good:free']);
+    delete process.env.OPENROUTER_MODEL; models.length = 0;
+    await draftFromPrompt('quote something', {}, {}).catch(() => {});
+    assert.equal(models[0], 'openrouter/free');
+  } finally { globalThis.fetch = prev; delete process.env.OPENROUTER_API_KEY; delete process.env.OPENROUTER_MODEL; }
+});
+
+test('AI assistant: accepts JSON wrapped in a code fence from chat models', async () => {
+  const { draftFromPrompt } = await import('../src/assistant.js');
+  process.env.GROQ_API_KEY = 'q'; const prev = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({ choices: [{ message: { content: 'Sure!\n```json\n{"reply":"fenced","party_name":"A","items":[]}\n```' } }] }), { status: 200, headers: { 'content-type': 'application/json' } });
+  try { assert.equal((await draftFromPrompt('quote something', {}, {})).reply, 'fenced'); } finally { globalThis.fetch = prev; delete process.env.GROQ_API_KEY; }
+});
