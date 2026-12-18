@@ -137,7 +137,7 @@ const HI = {
   'Convert to invoice': 'इनवॉइस में बदलें',
   'Convert to purchase bill': 'खरीद बिल में बदलें',
   'New': 'नया', 'Editing': 'संपादन:', 'No': 'कोई नहीं', 'yet': 'अभी नहीं', 'Create your first': 'पहला बनाएँ',
-  '+ Add line': '+ पंक्ति जोड़ें', 'Saving…': 'सहेज रहे हैं…',
+  '+ Add line': '+ पंक्ति जोड़ें',
   'Bill faster. Track every rupee.': 'तेज़ी से बिल बनाएँ। हर रुपये का हिसाब रखें।',
   'GST-ready invoices with CGST / SGST / IGST': 'CGST / SGST / IGST के साथ GST-तैयार इनवॉइस', 'Inventory that updates itself with every bill': 'हर बिल के साथ अपने-आप अपडेट होने वाली इन्वेंटरी',
 }
