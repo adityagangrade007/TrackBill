@@ -20,7 +20,7 @@ import { pushReady, removeSubscription, runDigest, saveSubscription, sendTest } 
 import { DOC_TYPES, computeTotals, fiscalYear, r2 } from './gst.js';
 import * as books from './accounting.js';
 import { report } from './monitor.js';
-import { mailEnabled, sendMail, resetEmail, planEmail } from './mail.js';
+import { mailEnabled, sendMail, resetEmail, planEmail, documentEmail } from './mail.js';
 import { PRICES, addYear, billingEnabled, createOrder, verifyPayment, verifyWebhook } from './billing.js';
 
 if (process.env.NODE_ENV === 'production' && !process.env.JWT_SECRET) throw new Error('JWT_SECRET must be set in production');
@@ -199,7 +199,7 @@ const SALES_DOCS = ['invoice', 'quotation', 'proforma', 'challan', 'credit_note'
 const SALES_PATHS = [
   /^\/(me|account|account\/password)$/,
   /^\/parties(\/\d+(\/(statement|overview))?)?$/, /^\/items$/, /^\/items\/\d+(\/overview)?$/, /^\/documents$/,
-  /^\/documents\/\d+(\/(duplicate|convert|share|status))?$/,
+  /^\/documents\/\d+(\/(duplicate|convert|share|status|email))?$/,
   /^\/scan(\/status)?$/,
 ];
 async function salesAllowed(req) {
@@ -928,6 +928,27 @@ app.post('/api/documents/:id/share', wrap(async (req) => {
   const token = d.share_token || crypto.randomBytes(16).toString('hex');
   await db.prepare('UPDATE documents SET share_token=? WHERE id=?').run(token, d.id);
   return { token };
+}));
+// Email a document to the customer through TrackBill (free Brevo plan: 300 emails a day for the whole platform, so each business gets 30 a day).
+const mailsToday = new Map();
+app.post('/api/documents/:id/email', wrap(async (req) => {
+  if (!mailEnabled() && process.env.NODE_ENV !== 'test') throw bad('Sending email is not set up on this server yet. Use "Email with Gmail" instead.', 503);
+  const to = String(req.body.to || '').trim();
+  if (!/^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(to)) throw bad('Enter a valid email address');
+  const key = `${req.uid}|${today()}`, n = mailsToday.get(key) || 0;
+  if (n >= 30) throw bad('Daily email limit reached (30). Try again tomorrow, or use "Email with Gmail".', 429);
+  const d = await loadDoc(req.uid, req.params.id), co = await company(req.uid), cfg = DOC_TYPES[d.type];
+  const token = d.share_token || crypto.randomBytes(16).toString('hex');
+  if (!d.share_token) await db.prepare('UPDATE documents SET share_token=? WHERE id=?').run(token, d.id);
+  const base = (process.env.APP_URL || process.env.RENDER_EXTERNAL_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
+  const inrf = (v) => '₹' + Number(v).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const due = r2(d.total - d.paid), name = co.name || 'Your supplier';
+  const m = documentEmail({ company: name, title: cfg?.label || 'Document', number: d.number, party: d.party_name, date: d.date, total: inrf(d.total),
+    balance: ['invoice', 'purchase_bill'].includes(d.type) && due > 0.005 ? inrf(due) : '', note: String(req.body.note || '').slice(0, 1000), link: `${base}/share/${token}` });
+  try { await sendMail({ to, ...m, fromName: `${name} via TrackBill`, replyTo: co.email || (await getUser(req.userId))?.email }); }
+  catch (e) { console.error('document email failed:', e.message); throw bad('Could not send the email right now. Please try again later.', 502); }
+  mailsToday.set(key, n + 1);
+  return { ok: true };
 }));
 app.delete('/api/documents/:id/share', wrap(async (req) => {
   const d = await loadDoc(req.uid, req.params.id);

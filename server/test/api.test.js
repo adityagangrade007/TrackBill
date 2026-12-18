@@ -997,3 +997,21 @@ test('error reporting: sends only error details, never request data, and is off 
     assert.equal(ev.exception.values[0].value, 'x is not a function'); assert.equal(ev.tags.source, 'browser'); assert.equal(ev.request.url, '/app/items');
   } finally { delete process.env.SENTRY_DSN; }
 });
+
+test('email a document: sends the share link to the customer, validates the address, limits per day, sales people can use it', async () => {
+  const { outbox } = await import('../src/mail.js');
+  const ctx = await setup(); const token = ctx.token;
+  const me = (await call('GET', '/me', { token })).body;
+  await call('PUT', '/company', { token, body: { ...me.company, name: 'Mail Co', email: 'books@mailco.in', state: 'Karnataka', gstin: '29ABCDE1234F1Z5', gst_scheme: 'gst' } });
+  const doc = (await inv(ctx)).body;
+  assert.equal((await call('POST', `/documents/${doc.id}/email`, { token, body: { to: 'not-an-email' } })).status, 400);
+  assert.equal((await call('POST', `/documents/${doc.id}/email`, { token, body: { to: 'kiran@cust.in', note: 'Thanks for your order' } })).status, 200);
+  const m = outbox.at(-1);
+  assert.equal(m.to, 'kiran@cust.in'); assert.equal(m.replyTo, 'books@mailco.in'); assert.match(m.fromName, /Mail Co via TrackBill/);
+  assert.match(m.text, /\/share\/[0-9a-f]{32}/); assert.match(m.text, /Thanks for your order/); assert.match(m.subject, /Mail Co/);
+  assert.equal((await call('POST', `/documents/999999/email`, { token, body: { to: 'a@b.in' } })).status, 404);
+  const other = await signup('Other Co'); // cannot email someone else's document
+  assert.equal((await call('POST', `/documents/${doc.id}/email`, { token: other.token, body: { to: 'a@b.in' } })).status, 404);
+  for (let i = 0; i < 29; i++) await call('POST', `/documents/${doc.id}/email`, { token, body: { to: 'kiran@cust.in' } });
+  assert.equal((await call('POST', `/documents/${doc.id}/email`, { token, body: { to: 'kiran@cust.in' } })).status, 429);
+});

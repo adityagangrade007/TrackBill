@@ -3,12 +3,12 @@
 export const mailEnabled = () => !!(process.env.BREVO_API_KEY && process.env.MAIL_FROM);
 export const outbox = []; // last few messages, for tests only
 
-export async function sendMail({ to, subject, html, text }) {
-  if (process.env.NODE_ENV === 'test') { outbox.push({ to, subject, text }); if (outbox.length > 20) outbox.shift(); return; }
+export async function sendMail({ to, subject, html, text, fromName = 'TrackBill', replyTo }) {
+  if (process.env.NODE_ENV === 'test') { outbox.push({ to, subject, text, fromName, replyTo }); if (outbox.length > 20) outbox.shift(); return; }
   const r = await fetch('https://api.brevo.com/v3/smtp/email', {
     method: 'POST',
     headers: { 'api-key': process.env.BREVO_API_KEY, 'content-type': 'application/json', accept: 'application/json' },
-    body: JSON.stringify({ sender: { name: 'TrackBill', email: process.env.MAIL_FROM }, to: [{ email: to }], subject, htmlContent: html, textContent: text }),
+    body: JSON.stringify({ sender: { name: String(fromName).slice(0, 70), email: process.env.MAIL_FROM }, ...(replyTo ? { replyTo: { email: replyTo } } : {}), to: [{ email: to }], subject, htmlContent: html, textContent: text }),
   });
   if (!r.ok) throw new Error(`Email service said ${r.status}: ${(await r.text()).slice(0, 200)}`);
 }
@@ -32,3 +32,10 @@ export const planEmail = (name, planName, until, daysLeft) => {
     html: `<div style="font-family:Arial,sans-serif;max-width:480px;margin:auto;color:#111827"><h2 style="margin:0 0 12px">Your ${planName} plan ${daysLeft < 0 ? 'has ended' : 'is ending soon'}</h2><p>Hi ${clean},</p><p>Your ${planName} plan ${when}.</p><p>${effect}</p><p><a href="${link}" style="display:inline-block;background:#4f46e5;color:#fff;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:bold">Renew plan</a></p></div>`,
   };
 };
+
+const esc = (x) => String(x ?? '').replace(/[<>&"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]));
+export const documentEmail = ({ company, title, number, party, total, balance, date, note, link }) => ({
+  subject: `${title} ${number} from ${company}`,
+  text: `Hello${party ? ' ' + party : ''},\n\n${note ? note + '\n\n' : ''}Here is your ${title.toLowerCase()} ${number} from ${company} dated ${date} for ${total}.${balance ? ` Balance due: ${balance}.` : ''}\n\nView or print it: ${link}\n\n${company}`,
+  html: `<div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;color:#111827"><h2 style="margin:0 0 4px">${esc(title)} ${esc(number)}</h2><p style="margin:0 0 16px;color:#6b7280">from ${esc(company)} · ${esc(date)}</p><p>Hello${party ? ' ' + esc(party) : ''},</p>${note ? `<p style="white-space:pre-line">${esc(note)}</p>` : ''}<table style="margin:16px 0;border-collapse:collapse"><tr><td style="padding:4px 16px 4px 0;color:#6b7280">Total</td><td><b>${esc(total)}</b></td></tr>${balance ? `<tr><td style="padding:4px 16px 4px 0;color:#6b7280">Balance due</td><td><b>${esc(balance)}</b></td></tr>` : ''}</table><p><a href="${esc(link)}" style="display:inline-block;background:#4f46e5;color:#fff;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:bold">View ${esc(title.toLowerCase())}</a></p><p style="color:#6b7280;font-size:12px">Sent with TrackBill on behalf of ${esc(company)}. Reply to this email to reach them.</p></div>`,
+});
