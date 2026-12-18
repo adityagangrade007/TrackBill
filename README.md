@@ -49,3 +49,9 @@ See `server/.env.example`. In production `JWT_SECRET` is mandatory (the server r
 Render's free plan puts the app to sleep after about 15 minutes without visits, so the next visit can take around 30 seconds. A free monitor avoids that:
 create a free account at uptimerobot.com, add an HTTP(s) monitor for `https://YOUR-SITE/api/health` with a 5 minute interval. The health check also runs a database query, which keeps a free Supabase project from being paused for inactivity.
 Render's free allowance (750 hours a month) covers one always-on service. Supabase's free database holds 500 MB; invoices are small, so this lasts a long time.
+
+## AI assistant for quotations (free)
+
+On **New quotation** an **AI** button opens a chat in the bottom-right corner. The user types, for example, "quotation for Rahul, 10 chairs at 500, 18% GST" and the form is filled in for review (nothing is saved until they press Save). Follow-ups such as "make GST 12%" update the same form.
+It uses Google's Gemini API on its free tier: create a key at aistudio.google.com (Get API key, no card) and set `GEMINI_API_KEY` on the server. `GEMINI_MODEL` is optional (default `gemini-2.5-flash`).
+Only the typed request and the lines already on the form are sent to Google. The free tier has request limits, so each business is limited to 20 requests an hour and 100 a day.

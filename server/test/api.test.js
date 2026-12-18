@@ -1015,3 +1015,45 @@ test('email a document: sends the share link to the customer, validates the addr
   for (let i = 0; i < 29; i++) await call('POST', `/documents/${doc.id}/email`, { token, body: { to: 'kiran@cust.in' } });
   assert.equal((await call('POST', `/documents/${doc.id}/email`, { token, body: { to: 'kiran@cust.in' } })).status, 429);
 });
+
+test('AI assistant: turns a typed request into a quotation draft, matches saved customers and items, validates the model output', async () => {
+  const { assistant } = await import('../src/assistant.js');
+  const ctx = await setup(); const token = ctx.token;
+  assert.equal((await call('POST', '/ai/document', { token, body: { type: 'quotation', prompt: 'quote for Cust' } })).status, 503); // not set up
+  let seen;
+  assistant.override = async (prompt, draft) => { seen = { prompt, draft }; return { reply: 'Added.', party_name: 'cust', notes: '', items: [
+    { name: 'Chair', qty: 10, rate: 500, gst_rate: 18, unit: 'weird' }, { name: 'Widget', qty: 3, rate: null, gst_rate: null }, { name: '', qty: 1 }, { name: 'Bad', qty: -4, rate: 'abc', gst_rate: 17 }] }; };
+  try {
+    assert.equal((await call('GET', '/ai/status', { token })).body.enabled, true);
+    const r = await call('POST', '/ai/document', { token, body: { type: 'quotation', prompt: 'generate quotation for cust', draft: { party_name: '', items: [] } } });
+    assert.equal(r.status, 200);
+    assert.equal(r.body.party_id, ctx.cust.id); // matched case-insensitively
+    assert.equal(r.body.items.length, 3); // the nameless line is dropped
+    const [chair, widget, bad] = r.body.items;
+    assert.deepEqual([chair.qty, chair.rate, chair.gst_rate, chair.unit], [10, 500, 18, 'NOS']); // unknown unit -> NOS
+    assert.equal(widget.item_id, ctx.item.id); // saved item matched: its price and GST are used
+    assert.equal(widget.rate, ctx.item.sale_price); assert.equal(widget.gst_rate, ctx.item.gst_rate);
+    assert.deepEqual([bad.qty, bad.rate, bad.gst_rate], [1, 0, 18]); // junk values replaced with safe defaults
+    assert.ok(r.body.warnings.some((w) => /No price given for "Bad"/.test(w)));
+    assert.equal(seen.prompt, 'generate quotation for cust');
+    assert.equal((await call('POST', '/ai/document', { token, body: { type: 'invoice', prompt: 'something long enough' } })).status, 400); // quotations only
+    assert.equal((await call('POST', '/ai/document', { token, body: { type: 'quotation', prompt: 'x' } })).status, 400);
+    assert.equal((await call('POST', '/ai/document', { token: 'bad', body: { type: 'quotation', prompt: 'quote for cust' } })).status, 401);
+  } finally { assistant.override = null; }
+});
+
+test('AI assistant: calls Gemini with the key, a JSON schema and only the prompt and draft', async () => {
+  const { draftFromPrompt } = await import('../src/assistant.js');
+  process.env.GEMINI_API_KEY = 'test-key';
+  const prev = globalThis.fetch; let req;
+  globalThis.fetch = async (url, opts) => { req = { url: String(url), opts }; return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify({ reply: 'ok', party_name: 'Rahul', items: [{ name: 'Chair', qty: 10, rate: 500, gst_rate: 18 }] }) }] } }] }), { status: 200, headers: { 'content-type': 'application/json' } }); };
+  try {
+    const d = await draftFromPrompt('10 chairs at 500', { party_name: '', items: [] }, { label: 'Quotation', company: 'Acme' });
+    assert.equal(d.party_name, 'Rahul'); assert.equal(d.items[0].rate, 500);
+    assert.match(req.url, /generativelanguage\.googleapis\.com\/v1beta\/models\/.+:generateContent$/);
+    assert.equal(req.opts.headers['x-goog-api-key'], 'test-key');
+    const body = JSON.parse(req.opts.body);
+    assert.equal(body.generationConfig.responseMimeType, 'application/json');
+    assert.match(body.contents[0].parts[0].text, /10 chairs at 500/);
+  } finally { globalThis.fetch = prev; delete process.env.GEMINI_API_KEY; }
+});

@@ -5,6 +5,7 @@ import { t as tr, tl, useLang } from '../i18n'
 import { api } from '../api'
 import { useAuth } from '../auth'
 import Icon from '../components/Icon'
+import AiAssistant from '../components/AiAssistant'
 import PartyForm from '../components/PartyForm'
 import ItemForm from '../components/ItemForm'
 import { DOCS, GST_RATES, STATES, UNITS, can, computeTotals, inr, today } from '../util'
@@ -20,7 +21,7 @@ export default function DocForm() {
   const nav = useNavigate()
   const scan = useLocation().state?.scan
   const { me } = useAuth()
-  const [parties, setParties] = useState([]), [items, setItems] = useState([]), [addParty, setAddParty] = useState(false), [newItemFor, setNewItemFor] = useState(null), [scanned, setScanned] = useState(scan || null)
+  const [parties, setParties] = useState([]), [items, setItems] = useState([]), [addParty, setAddParty] = useState(false), [newItemFor, setNewItemFor] = useState(null), [scanned, setScanned] = useState(scan || null), [ai, setAi] = useState(false)
   const [f, setF] = useState(() => {
     const base = { party_id: '', date: today(), due_date: cfg?.payable ? plus(Number(parseDs(me.company)[type]?.due_days) || (parseDs(me.company)[type]?.due_days === 0 ? 0 : 15)) : '', number: '', place_of_supply: '', notes: '', terms: parseDs(me.company)[type]?.terms || me.company.terms || '' }
     const pre = new URLSearchParams(window.location.search).get('party') // "New invoice" from a customer page
@@ -51,6 +52,14 @@ export default function DocForm() {
   const t = useMemo(() => computeTotals(taxed ? lines : lines.map((l) => ({ ...l, gst_rate: 0 })), me.company.state, pos), [lines, me.company.state, pos, taxed])
 
   if (!cfg) return <Navigate to="/app" replace />
+  // The AI assistant fills the form from a typed request; the user reviews it and presses Save.
+  const aiApply = (d) => {
+    if (d.party_name || d.party_id) setF((p) => ({ ...p, party_id: d.party_id || '', place_of_supply: d.party_id ? '' : d.party_state || p.place_of_supply }))
+    if (d.notes) setF((p) => ({ ...p, notes: d.notes }))
+    if (d.items.length) setLines(d.items.map((l) => ({ item_id: l.item_id || '', name: l.name, hsn: l.hsn, unit: l.unit, qty: l.qty, rate: l.rate, discount_pct: l.discount_pct, gst_rate: l.gst_rate })))
+    setScanned(!d.party_id && d.party_name ? { ai: true, party_name: d.party_name, warnings: d.warnings } : d.warnings?.length ? { ai: true, warnings: d.warnings, party_id: d.party_id } : null)
+  }
+  const aiDraft = () => ({ party_name: party?.name || scanned?.party_name || '', notes: f.notes, items: lines.filter((l) => l.name.trim()) })
   const setLine = (i, patch) => setLines(lines.map((l, k) => (k === i ? { ...l, ...patch } : l)))
   const fill = (it) => ({ item_id: it.id, name: it.name, hsn: it.hsn, unit: it.unit, gst_rate: it.gst_rate, rate: cfg.side === 'purchase' ? it.purchase_price : it.sale_price })
   // a freshly created item goes into the line it was requested from (or the first empty line, or a new one)
@@ -83,11 +92,11 @@ export default function DocForm() {
   return (
     <form onSubmit={save}>
       <div className="pagehead"><h1>{id ? tr('Editing') : tr('New')} {tl(cfg.label)}</h1>
-        <div className="row"><button type="button" className="btn" onClick={() => nav(-1)}>{tr('Cancel')}</button><button className="btn primary" disabled={busy}>{busy ? tr('Saving…') : tr('Save') + ' ' + tl(cfg.label)}</button></div></div>
+        <div className="row">{type === 'quotation' && !id && <button type="button" className={'btn aibtn' + (ai ? ' on' : '')} onClick={() => setAi(!ai)}><Icon name="sparkle" size={15} /> AI</button>}<button type="button" className="btn" onClick={() => nav(-1)}>{tr('Cancel')}</button><button className="btn primary" disabled={busy}>{busy ? tr('Saving…') : tr('Save') + ' ' + tl(cfg.label)}</button></div></div>
       {err && <div className="alert err">{err}</div>}
       {scanned && (
         <div className="alert info">
-          <b>Filled from your scan.</b> Please check every value before saving.
+          <b>{scanned.ai ? 'Filled by the AI assistant.' : 'Filled from your scan.'}</b> Please check every value before saving.
           {scanned.warnings?.map((w, i) => <div key={i}>• {w}</div>)}
           {!scanned.party_id && scanned.party_name && <div>• {partyLabel} “{scanned.party_name}” is not in your list. <button type="button" className="btn sm" onClick={() => setAddParty(true)}>Add {partyLabel.toLowerCase()}</button></div>}
           <button type="button" className="btn sm" style={{ marginTop: 6 }} onClick={() => setScanned(null)}>{tr('Dismiss')}</button>
@@ -144,6 +153,7 @@ export default function DocForm() {
         </div>
       </div>
       {newItemFor !== null && <ItemForm onClose={() => setNewItemFor(null)} onSaved={itemAdded} />}
+      {ai && <AiAssistant type={type} getDraft={aiDraft} onApply={aiApply} onClose={() => setAi(false)} />}
       {addParty && <PartyForm type={cfg.party} party={!f.party_id && scanned?.party_name ? { name: scanned.party_name, gstin: scanned.party_gstin, state: scanned.party_state } : undefined} onClose={() => setAddParty(false)} onSaved={(p) => { setParties([...parties, p]); setF({ ...f, party_id: p.id, place_of_supply: '' }); setAddParty(false) }} />}
     </form>
   )

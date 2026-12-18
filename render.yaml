@@ -30,6 +30,9 @@ services:
         sync: false
       - key: MAIL_FROM
         sync: false
+      # Optional: AI assistant for quotations (free Google Gemini key from aistudio.google.com).
+      - key: GEMINI_API_KEY
+        sync: false
       # Optional: error reporting (free Sentry plan): paste the project's DSN.
       - key: SENTRY_DSN
         sync: false

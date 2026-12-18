@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { db, dbKind, tx } from './db.js';
 import { PLANS, PLAN_ORDER, FEATURES, effectivePlan, hasFeature, featureFor } from './plans.js';
 import { DOC_IMPORT_MAX_DOCS, IMPORT_MAX, checkItem, checkParty, groupDocuments } from './importer.js';
+import { assistantEnabled, draftFromPrompt } from './assistant.js';
 import { SCAN_MAX_BYTES, SCAN_TYPES, scanEnabled, scanFile } from './scan.js';
 import { FREQUENCIES, nextDate, runRecurring } from './recurring.js';
 import { buildGstr1, buildGstr3b, GSTIN_RE } from './gstr.js';
@@ -200,7 +201,7 @@ const SALES_PATHS = [
   /^\/(me|account|account\/password)$/,
   /^\/parties(\/\d+(\/(statement|overview))?)?$/, /^\/items$/, /^\/items\/\d+(\/overview)?$/, /^\/documents$/,
   /^\/documents\/\d+(\/(duplicate|convert|share|status|email))?$/,
-  /^\/scan(\/status)?$/,
+  /^\/scan(\/status)?$/, /^\/ai\/(status|document)$/,
 ];
 async function salesAllowed(req) {
   const { method, path } = req;
@@ -722,6 +723,41 @@ app.post('/api/scan', express.json({ limit: '14mb' }), wrap(async (req) => {
   const p = (draft.party_gstin && parties.find((x) => x.gstin && x.gstin.toUpperCase() === draft.party_gstin)) || parties.find((x) => lc(x.name) === lc(draft.party_name));
   const items = new Map((await db.prepare('SELECT id,name FROM items WHERE user_id=?').all(req.uid)).map((i) => [lc(i.name), i.id]));
   return { ...draft, party_id: p?.id || null, items: draft.items.map((l) => ({ ...l, item_id: items.get(lc(l.name)) || null })) };
+}));
+
+// ---------- AI assistant: typed request -> quotation draft (nothing is saved; the form is filled for review) ----------
+const aiUse = new Map();
+app.get('/api/ai/status', wrap(async () => ({ enabled: assistantEnabled() })));
+app.post('/api/ai/document', wrap(async (req) => {
+  if (!assistantEnabled()) throw bad('The AI assistant is not set up on this server yet. Ask your administrator to add GEMINI_API_KEY (free).', 503);
+  const type = String(req.body.type || '');
+  if (type !== 'quotation') throw bad('The assistant is only available for quotations for now');
+  const prompt = String(req.body.prompt || '').trim().slice(0, 1000);
+  if (prompt.length < 3) throw bad('Type what you want, for example: quotation for Rahul, 10 chairs at 500, 18% GST');
+  const hit = (aiUse.get(req.uid) || []).filter((t) => Date.now() - t < 24 * 3600e3);
+  if (hit.filter((t) => Date.now() - t < 3600e3).length >= 20) throw bad('You have used the assistant a lot this hour (limit 20). Please try again later.', 429);
+  if (hit.length >= 100) throw bad('Daily assistant limit reached (100). Please try again tomorrow.', 429);
+  aiUse.set(req.uid, [...hit, Date.now()]);
+  // the draft being edited, so "change GST to 12%" works; clamped because it comes from the browser
+  const cur = req.body.draft || {};
+  const draftIn = { party_name: String(cur.party_name || '').slice(0, 120), notes: String(cur.notes || '').slice(0, 500),
+    items: (Array.isArray(cur.items) ? cur.items : []).slice(0, 50).map((l) => ({ name: String(l.name || '').slice(0, 200), unit: String(l.unit || '').slice(0, 10), qty: Number(l.qty) || 0, rate: Number(l.rate) || 0, discount_pct: Number(l.discount_pct) || 0, gst_rate: Number(l.gst_rate) || 0 })) };
+  const co = await company(req.uid);
+  const out = await draftFromPrompt(prompt, draftIn, { label: DOC_TYPES[type].label, company: co.name });
+  const parties = await db.prepare("SELECT id,name,state FROM parties WHERE user_id=? AND type='customer'").all(req.uid);
+  const pn = lc(out.party_name);
+  const p = pn && (parties.find((x) => lc(x.name) === pn) || (parties.filter((x) => lc(x.name).includes(pn) || pn.includes(lc(x.name))).length === 1 ? parties.find((x) => lc(x.name).includes(pn) || pn.includes(lc(x.name))) : null));
+  const stock = await db.prepare('SELECT id,name,hsn,unit,sale_price,gst_rate FROM items WHERE user_id=?').all(req.uid);
+  const warnings = [];
+  const items = out.items.map((l) => {
+    const it = stock.find((x) => lc(x.name) === lc(l.name));
+    const rate = l.rate ?? it?.sale_price ?? 0, gst = l.gst_rate ?? it?.gst_rate ?? 18;
+    if (l.rate == null && !it) warnings.push(`No price given for "${l.name}". Please enter it.`);
+    if (l.gst_rate == null && !it) warnings.push(`GST for "${l.name}" was not given, so 18% is used. Change it if needed.`);
+    return { item_id: it?.id || null, name: it?.name || l.name, hsn: l.hsn || it?.hsn || '', unit: it?.unit || l.unit, qty: l.qty, rate, discount_pct: l.discount_pct, gst_rate: gst };
+  });
+  if (!items.length) warnings.push('No items yet. Tell me what to quote, for example "10 chairs at 500".');
+  return { reply: out.reply, party_id: p?.id || null, party_name: p?.name || out.party_name, party_state: p?.state || '', notes: out.notes, items, warnings: [...new Set(warnings)] };
 }));
 
 // ---------- items ----------
