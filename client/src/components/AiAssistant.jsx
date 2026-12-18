@@ -40,6 +40,7 @@ export default function AiAssistant({ type, getDraft, onApply, onClose }) {
               <div className="aisum">{m.party && <div><b>{m.party}</b>{!m.matched && <span className="muted"> (new customer, added when you save)</span>}</div>}
                 {m.items.map((l, k) => <div key={k}>{l.qty} × {l.name} @ ₹{l.rate} · {m.taxed === false ? 'no GST' : `GST ${l.gst_rate}%`}</div>)}</div>)}
             {m.warnings?.map((w, k) => <div key={k} className="small aiwarn">• {w}</div>)}
+            {m.taxed === false && <a className="btn sm" style={{ marginTop: 8 }} href="/app/settings" target="_blank" rel="noreferrer">Open Settings in a new tab</a>}
           </div>))}
         {busy && <div className="aimsg ai"><span className="aidots"><i /><i /><i /></span></div>}
         {msgs.length === 1 && enabled && <div className="aiex">{EXAMPLES.map((x) => <button key={x} type="button" className="btn sm" onClick={() => send(x)}>{x}</button>)}</div>}

@@ -1149,7 +1149,7 @@ test('AI assistant: warns when the business does not charge GST and flags a cust
     const r = (await call('POST', '/ai/document', { token, body: { type: 'quotation', prompt: 'for rahul 100 bottles at 100 and 18% gst' } })).body;
     assert.equal(r.taxed, false); assert.equal(r.party_id, null); assert.equal(r.party_name, 'Rahul');
     assert.ok(r.warnings.some((w) => /Non-GST/.test(w) && /GST is not added/.test(w)));
-    assert.equal(r.items[0].gst_rate, 18);
+    assert.equal(r.items[0].gst_rate, 18); assert.match(r.reply, /no GST is added/); // the chat must not claim GST was charged
     const g = await setup('Karnataka', 'gst');
     const r2 = (await call('POST', '/ai/document', { token: g.token, body: { type: 'quotation', prompt: 'for rahul 100 bottles at 100 and 18% gst' } })).body;
     assert.equal(r2.taxed, true); assert.ok(!r2.warnings.some((w) => /Non-GST/.test(w)));
