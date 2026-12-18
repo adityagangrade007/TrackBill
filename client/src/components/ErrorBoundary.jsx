@@ -1,10 +1,11 @@
 import { Component } from 'react'
+import { reportError } from '../report'
 
 // Catches a crash in one screen so the rest of the app (sidebar, navigation) keeps working.
 export default class ErrorBoundary extends Component {
   state = { error: null }
   static getDerivedStateFromError(error) { return { error } }
-  componentDidCatch(error) { console.error(error) }
+  componentDidCatch(error) { console.error(error); reportError(error, 'render') }
   render() {
     if (!this.state.error) return this.props.children
     return (

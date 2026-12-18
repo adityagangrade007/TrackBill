@@ -30,6 +30,9 @@ services:
         sync: false
       - key: MAIL_FROM
         sync: false
+      # Optional: error reporting (free Sentry plan): paste the project's DSN.
+      - key: SENTRY_DSN
+        sync: false
       # Optional: turns on "Scan" (OCR of bills and receipts via Claude). Leave blank to keep the feature off.
       - key: ANTHROPIC_API_KEY
         sync: false

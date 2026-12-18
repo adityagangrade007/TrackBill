@@ -5,6 +5,8 @@ const envFile = new URL('../.env', import.meta.url);
 if (fs.existsSync(envFile)) process.loadEnvFile(envFile);
 
 const { default: app, runDueRecurring, runPushDigest, runPlanReminders } = await import('./app.js');
+const { report } = await import('./monitor.js');
+process.on('unhandledRejection', (e) => { console.error('unhandled rejection:', e); report(e, { source: 'process' }); });
 const port = process.env.PORT || 4000;
 app.listen(port, () => console.log(`TrackBill API running on http://localhost:${port}`));
 // Create any recurring invoices that are due, now and then every 30 minutes (also triggered lazily by requests, see app.js).

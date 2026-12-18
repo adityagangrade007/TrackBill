@@ -19,6 +19,7 @@ import { subscribe } from './realtime.js';
 import { pushReady, removeSubscription, runDigest, saveSubscription, sendTest } from './push.js';
 import { DOC_TYPES, computeTotals, fiscalYear, r2 } from './gst.js';
 import * as books from './accounting.js';
+import { report } from './monitor.js';
 import { mailEnabled, sendMail, resetEmail, planEmail } from './mail.js';
 import { PRICES, addYear, billingEnabled, createOrder, verifyPayment, verifyWebhook } from './billing.js';
 
@@ -53,7 +54,7 @@ const recordFailure = (key) => {
 
 const wrap = (fn) => async (req, res) => {
   try { const r = await fn(req, res); if (r !== undefined && !res.headersSent) res.json(r); }
-  catch (e) { if (!e.status || e.status >= 500) console.error(e); res.status(e.status || 500).json({ error: e.message || 'Server error', ...(e.upgrade ? { upgrade: true, feature: e.feature, need: e.need } : {}) }); }
+  catch (e) { if (!e.status || e.status >= 500) { console.error(e); report(e, { method: req.method, route: req.path }); } res.status(e.status || 500).json({ error: e.message || 'Server error', ...(e.upgrade ? { upgrade: true, feature: e.feature, need: e.need } : {}) }); }
 };
 const bad = (msg, status = 400) => Object.assign(new Error(msg), { status });
 const today = () => new Date().toISOString().slice(0, 10);
@@ -128,6 +129,17 @@ app.post('/api/auth/reset', wrap(async (req) => {
   if (!u || u.password_hash.slice(-12) !== t.ph) throw bad('This reset link is invalid or has expired. Request a new one.', 400);
   await db.prepare('UPDATE users SET password_hash=? WHERE id=?').run(bcrypt.hashSync(password, 10), u.id);
   userCache.delete(u.id);
+  return { ok: true };
+}));
+
+// Browser errors (no login needed, so errors on the login page are caught too). Limited to 20 per minute per address.
+const clientErrs = new Map();
+app.post('/api/client-error', wrap(async (req) => {
+  const c = clientErrs.get(req.ip), now = Date.now();
+  if (!c || now - c.t > 60e3) clientErrs.set(req.ip, { t: now, n: 1 }); else if (++c.n > 20) return { ok: true };
+  const b = req.body || {}, e = new Error(String(b.message || 'Unknown browser error').slice(0, 500));
+  e.name = 'BrowserError'; e.stack = String(b.stack || '').slice(0, 4000);
+  await report(e, { source: 'browser', method: 'GET', route: String(b.page || ''), tags: { where: String(b.where || 'browser').slice(0, 20) } });
   return { ok: true };
 }));
 
@@ -1233,6 +1245,7 @@ app.use((err, req, res, next) => {
   if (err.type === 'entity.parse.failed') return res.status(400).json({ error: 'Invalid JSON body' });
   if (err.type === 'entity.too.large') return res.status(413).json({ error: 'Request too large' });
   console.error(err);
+  report(err, { method: req.method, route: req.path });
   res.status(500).json({ error: 'Server error' });
 });
 

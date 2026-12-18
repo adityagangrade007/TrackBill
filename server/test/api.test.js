@@ -983,3 +983,17 @@ test('plan expiry emails: sent once when 7 days remain, once after it ends, fres
   await db.prepare('UPDATE users SET plan_until=? WHERE email=?').run('2031-01-15', email); // renewed
   await runPlanReminders('2031-01-12'); assert.equal(mine().length, 3);
 });
+
+test('error reporting: sends only error details, never request data, and is off without a DSN', async () => {
+  const { sent } = await import('../src/monitor.js');
+  const n0 = sent.length;
+  assert.equal((await call('POST', '/client-error', { body: { message: 'boom' } })).status, 200);
+  assert.equal(sent.length, n0); // no DSN: nothing is sent
+  process.env.SENTRY_DSN = 'https://abc123@o1.ingest.sentry.io/42';
+  try {
+    assert.equal((await call('POST', '/client-error', { body: { message: 'x is not a function', stack: 'at a (app.js:1:1)', page: '/app/items', where: 'render' } })).status, 200);
+    assert.equal(sent.length, n0 + 1);
+    const ev = sent.at(-1);
+    assert.equal(ev.exception.values[0].value, 'x is not a function'); assert.equal(ev.tags.source, 'browser'); assert.equal(ev.request.url, '/app/items');
+  } finally { delete process.env.SENTRY_DSN; }
+});
