@@ -21,7 +21,7 @@ export default function DocForm() {
   const nav = useNavigate()
   const scan = useLocation().state?.scan
   const { me } = useAuth()
-  const [parties, setParties] = useState([]), [items, setItems] = useState([]), [addParty, setAddParty] = useState(false), [newItemFor, setNewItemFor] = useState(null), [scanned, setScanned] = useState(scan || null), [ai, setAi] = useState(false)
+  const [parties, setParties] = useState([]), [items, setItems] = useState([]), [addParty, setAddParty] = useState(false), [newItemFor, setNewItemFor] = useState(null), [scanned, setScanned] = useState(scan || null), [ai, setAi] = useState(() => type === 'quotation' && !id && new URLSearchParams(window.location.search).get('ai') === '1')
   const [f, setF] = useState(() => {
     const base = { party_id: '', date: today(), due_date: cfg?.payable ? plus(Number(parseDs(me.company)[type]?.due_days) || (parseDs(me.company)[type]?.due_days === 0 ? 0 : 15)) : '', number: '', place_of_supply: '', notes: '', terms: parseDs(me.company)[type]?.terms || me.company.terms || '' }
     const pre = new URLSearchParams(window.location.search).get('party') // "New invoice" from a customer page

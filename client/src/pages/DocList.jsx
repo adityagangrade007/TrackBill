@@ -30,7 +30,7 @@ export default function DocList() {
   const statuses = cfg.payable ? ['unpaid', 'partial', 'paid'] : cfg.statuses || []
   return (
     <>
-      <div className="pagehead"><h1>{t(cfg.plural)}</h1><div className="row">{can(role, 'scanDoc') && has('scan') && <button className="btn" onClick={() => setScanning(true)}><Icon name="camera" /> {t('Scan')}</button>}{can(role, 'importCsv') && <button className="btn" onClick={() => setImporting(true)}><Icon name="upload" /> {t('Import')}</button>}{can(role, 'writeDoc') && <Link className="btn primary" to={`/app/d/${type}/new`}>+ {t('New')} {tl(cfg.label)}</Link>}</div></div>
+      <div className="pagehead"><h1>{t(cfg.plural)}</h1><div className="row">{can(role, 'scanDoc') && has('scan') && <button className="btn" onClick={() => setScanning(true)}><Icon name="camera" /> {t('Scan')}</button>}{can(role, 'importCsv') && <button className="btn" onClick={() => setImporting(true)}><Icon name="upload" /> {t('Import')}</button>}{type === 'quotation' && can(role, 'writeDoc') && <Link className="btn aibtn" to="/app/d/quotation/new?ai=1" title="Describe the quotation and let AI fill it in"><Icon name="sparkle" size={15} /> AI</Link>}{can(role, 'writeDoc') && <Link className="btn primary" to={`/app/d/${type}/new`}>+ {t('New')} {tl(cfg.label)}</Link>}</div></div>
       {err && <div className="alert err">{err}</div>}
       <div className="toolbar">
         <input placeholder={t('Search number or party…')} value={q} onChange={(e) => setQ(e.target.value)} />
