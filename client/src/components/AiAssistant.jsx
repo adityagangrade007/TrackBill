@@ -23,7 +23,7 @@ export default function AiAssistant({ type, getDraft, onApply, onClose }) {
     try {
       const r = await api.post('/ai/document', { type, prompt: p, draft: getDraft() })
       onApply(r)
-      setMsgs((m) => [...m, { who: 'ai', text: r.reply, items: r.items, party: r.party_name, matched: !!r.party_id, warnings: r.warnings }])
+      setMsgs((m) => [...m, { who: 'ai', text: r.reply, items: r.items, party: r.party_name, matched: !!r.party_id, taxed: r.taxed, warnings: r.warnings }])
     } catch (e) { setMsgs((m) => [...m, { who: 'ai', text: e.message, bad: true }]) } finally { setBusy(false) }
   }
   return createPortal(
@@ -36,8 +36,8 @@ export default function AiAssistant({ type, getDraft, onApply, onClose }) {
           <div key={i} className={'aimsg ' + m.who + (m.bad ? ' bad' : '')}>
             <div>{m.text}</div>
             {m.items?.length > 0 && (
-              <div className="aisum">{m.party && <div><b>{m.party}</b>{!m.matched && <span className="muted"> (new customer)</span>}</div>}
-                {m.items.map((l, k) => <div key={k}>{l.qty} × {l.name} @ ₹{l.rate} · GST {l.gst_rate}%</div>)}</div>)}
+              <div className="aisum">{m.party && <div><b>{m.party}</b>{!m.matched && <span className="muted"> (new customer, added when you save)</span>}</div>}
+                {m.items.map((l, k) => <div key={k}>{l.qty} × {l.name} @ ₹{l.rate} · {m.taxed === false ? 'no GST' : `GST ${l.gst_rate}%`}</div>)}</div>)}
             {m.warnings?.map((w, k) => <div key={k} className="small aiwarn">• {w}</div>)}
           </div>))}
         {busy && <div className="aimsg ai"><span className="aidots"><i /><i /><i /></span></div>}

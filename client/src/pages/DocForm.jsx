@@ -21,7 +21,7 @@ export default function DocForm() {
   const nav = useNavigate()
   const scan = useLocation().state?.scan
   const { me } = useAuth()
-  const [parties, setParties] = useState([]), [items, setItems] = useState([]), [addParty, setAddParty] = useState(false), [newItemFor, setNewItemFor] = useState(null), [scanned, setScanned] = useState(scan || null), [ai, setAi] = useState(() => type === 'quotation' && !id && new URLSearchParams(window.location.search).get('ai') === '1')
+  const [parties, setParties] = useState([]), [items, setItems] = useState([]), [addParty, setAddParty] = useState(false), [newItemFor, setNewItemFor] = useState(null), [scanned, setScanned] = useState(scan || null), [newParty, setNewParty] = useState(''), [ai, setAi] = useState(() => type === 'quotation' && !id && new URLSearchParams(window.location.search).get('ai') === '1')
   const [f, setF] = useState(() => {
     const base = { party_id: '', date: today(), due_date: cfg?.payable ? plus(Number(parseDs(me.company)[type]?.due_days) || (parseDs(me.company)[type]?.due_days === 0 ? 0 : 15)) : '', number: '', place_of_supply: '', notes: '', terms: parseDs(me.company)[type]?.terms || me.company.terms || '' }
     const pre = new URLSearchParams(window.location.search).get('party') // "New invoice" from a customer page
@@ -57,9 +57,10 @@ export default function DocForm() {
     if (d.party_name || d.party_id) setF((p) => ({ ...p, party_id: d.party_id || '', place_of_supply: d.party_id ? '' : d.party_state || p.place_of_supply }))
     if (d.notes) setF((p) => ({ ...p, notes: d.notes }))
     if (d.items.length) setLines(d.items.map((l) => ({ item_id: l.item_id || '', name: l.name, hsn: l.hsn, unit: l.unit, qty: l.qty, rate: l.rate, discount_pct: l.discount_pct, gst_rate: l.gst_rate })))
+    setNewParty(!d.party_id && d.party_name ? d.party_name : '') // created when the quotation is saved
     setScanned(!d.party_id && d.party_name ? { ai: true, party_name: d.party_name, warnings: d.warnings } : d.warnings?.length ? { ai: true, warnings: d.warnings, party_id: d.party_id } : null)
   }
-  const aiDraft = () => ({ party_name: party?.name || scanned?.party_name || '', notes: f.notes, items: lines.filter((l) => l.name.trim()) })
+  const aiDraft = () => ({ party_name: party?.name || newParty || scanned?.party_name || '', notes: f.notes, items: lines.filter((l) => l.name.trim()) })
   const setLine = (i, patch) => setLines(lines.map((l, k) => (k === i ? { ...l, ...patch } : l)))
   const fill = (it) => ({ item_id: it.id, name: it.name, hsn: it.hsn, unit: it.unit, gst_rate: it.gst_rate, rate: cfg.side === 'purchase' ? it.purchase_price : it.sale_price })
   // a freshly created item goes into the line it was requested from (or the first empty line, or a new one)
@@ -82,7 +83,12 @@ export default function DocForm() {
   const save = async (e) => {
     e.preventDefault(); setErr(''); setBusy(true)
     try {
-      const body = { ...f, type, party_id: f.party_id || null, due_date: f.due_date || null, place_of_supply: pos, items: lines.map((l) => ({ ...l, item_id: l.item_id || null })) }
+      let party_id = f.party_id || null
+      if (!party_id && newParty.trim()) { // the customer named in the AI chat does not exist yet: create it now
+        const np = await api.post('/parties', { type: cfg.party, name: newParty.trim(), state: pos || '' })
+        party_id = np.id
+      }
+      const body = { ...f, type, party_id, due_date: f.due_date || null, place_of_supply: pos, items: lines.map((l) => ({ ...l, item_id: l.item_id || null })) }
       const d = id ? await api.put(`/documents/${id}`, body) : await api.post('/documents', body)
       nav(`/app/d/${type}/${d.id}`)
     } catch (x) { setErr(x.message); setBusy(false); window.scrollTo(0, 0) }
@@ -98,14 +104,14 @@ export default function DocForm() {
         <div className="alert info">
           <b>{scanned.ai ? 'Filled by the AI assistant.' : 'Filled from your scan.'}</b> Please check every value before saving.
           {scanned.warnings?.map((w, i) => <div key={i}>• {w}</div>)}
-          {!scanned.party_id && scanned.party_name && <div>• {partyLabel} “{scanned.party_name}” is not in your list. <button type="button" className="btn sm" onClick={() => setAddParty(true)}>Add {partyLabel.toLowerCase()}</button></div>}
+          {!scanned.party_id && scanned.party_name && <div>• {partyLabel} “{scanned.party_name}” is not in your list yet{ai || scanned.ai ? ' and will be added when you save' : ''}. <button type="button" className="btn sm" onClick={() => setAddParty(true)}>Add {partyLabel.toLowerCase()}</button></div>}
           <button type="button" className="btn sm" style={{ marginTop: 6 }} onClick={() => setScanned(null)}>{tr('Dismiss')}</button>
         </div>)}
       {!me.company.state && <div className="alert info">Tip: set your business state in Settings so CGST/SGST vs IGST is chosen correctly.</div>}
       <div className="card mb">
         <div className="grid g4">
           <div style={{ gridColumn: 'span 2' }}><label className="f">{partyLabel}</label>
-            <div className="row"><select value={f.party_id} onChange={(e) => setF({ ...f, party_id: e.target.value, place_of_supply: '' })}>
+            <div className="row"><select value={f.party_id} onChange={(e) => { setNewParty(''); setF({ ...f, party_id: e.target.value, place_of_supply: '' }) }}>
               <option value="">— Walk-in / cash —</option>{parties.map((p) => <option key={p.id} value={p.id}>{p.name}{p.gstin ? ` (${p.gstin})` : ''}</option>)}</select>
               <button type="button" className="btn" onClick={() => setAddParty(true)}>+ New</button></div></div>
           <div><label className="f">{tr('Date')}</label><DateInput required value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} /></div>

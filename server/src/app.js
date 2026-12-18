@@ -756,8 +756,10 @@ app.post('/api/ai/document', wrap(async (req) => {
     if (l.gst_rate == null && !it) warnings.push(`GST for "${l.name}" was not given, so 18% is used. Change it if needed.`);
     return { item_id: it?.id || null, name: it?.name || l.name, hsn: l.hsn || it?.hsn || '', unit: it?.unit || l.unit, qty: l.qty, rate, discount_pct: l.discount_pct, gst_rate: gst };
   });
+  const taxed = !co.gst_scheme || co.gst_scheme === 'gst';
+  if (!taxed && items.some((l) => l.gst_rate > 0)) warnings.push(`Your business is set to "${co.gst_scheme === 'composition' ? 'Composition scheme' : 'Non-GST'}" in Settings, so GST is not added to the total. To charge GST, change the GST scheme in Settings.`);
   if (!items.length) warnings.push('No items yet. Tell me what to quote, for example "10 chairs at 500".');
-  return { reply: out.reply, party_id: p?.id || null, party_name: p?.name || out.party_name, party_state: p?.state || '', notes: out.notes, items, warnings: [...new Set(warnings)] };
+  return { reply: out.reply, taxed, party_id: p?.id || null, party_name: p?.name || out.party_name, party_state: p?.state || '', notes: out.notes, items, warnings: [...new Set(warnings)] };
 }));
 
 // ---------- items ----------

@@ -1140,3 +1140,18 @@ test('AI assistant: accepts JSON wrapped in a code fence from chat models', asyn
   globalThis.fetch = async () => new Response(JSON.stringify({ choices: [{ message: { content: 'Sure!\n```json\n{"reply":"fenced","party_name":"A","items":[]}\n```' } }] }), { status: 200, headers: { 'content-type': 'application/json' } });
   try { assert.equal((await draftFromPrompt('quote something', {}, {})).reply, 'fenced'); } finally { globalThis.fetch = prev; delete process.env.GROQ_API_KEY; }
 });
+
+test('AI assistant: warns when the business does not charge GST and flags a customer who is not saved yet', async () => {
+  const { assistant } = await import('../src/assistant.js');
+  const ctx = await setup('Karnataka', 'nongst'); const token = ctx.token;
+  assistant.override = async () => ({ reply: 'ok', party_name: 'Rahul', notes: '', items: [{ name: 'Bottle', qty: 100, rate: 100, gst_rate: 18 }] });
+  try {
+    const r = (await call('POST', '/ai/document', { token, body: { type: 'quotation', prompt: 'for rahul 100 bottles at 100 and 18% gst' } })).body;
+    assert.equal(r.taxed, false); assert.equal(r.party_id, null); assert.equal(r.party_name, 'Rahul');
+    assert.ok(r.warnings.some((w) => /Non-GST/.test(w) && /GST is not added/.test(w)));
+    assert.equal(r.items[0].gst_rate, 18);
+    const g = await setup('Karnataka', 'gst');
+    const r2 = (await call('POST', '/ai/document', { token: g.token, body: { type: 'quotation', prompt: 'for rahul 100 bottles at 100 and 18% gst' } })).body;
+    assert.equal(r2.taxed, true); assert.ok(!r2.warnings.some((w) => /Non-GST/.test(w)));
+  } finally { assistant.override = null; }
+});
