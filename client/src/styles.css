@@ -373,3 +373,7 @@ table.plans td.center,table.plans th.center{text-align:center}.plans .cur{backgr
 .aidots{display:inline-flex;gap:4px}.aidots i{width:7px;height:7px;border-radius:50%;background:var(--muted);animation:aib 1s infinite}.aidots i:nth-child(2){animation-delay:.15s}.aidots i:nth-child(3){animation-delay:.3s}
 @keyframes aib{0%,80%,100%{opacity:.3;transform:translateY(0)}40%{opacity:1;transform:translateY(-3px)}}
 @media(max-width:960px){.aichat{right:0;bottom:0;left:0;width:auto;max-width:none;height:75vh;border-radius:16px 16px 0 0}}
+
+.aichat.min{height:auto;width:300px}.aichat.min .aichat-body,.aichat.min .aichat-in{display:none}
+.aichat-head .xbtn{flex:none}
+@media(max-width:960px){.aichat.min{left:auto;right:12px;bottom:76px;width:240px;border-radius:14px}}

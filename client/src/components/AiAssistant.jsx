@@ -8,7 +8,7 @@ const EXAMPLES = ['Quotation for Rahul, 10 chairs at 500 rupees, 18% GST', 'Quot
 // Chat panel in the bottom-right corner. The user types what the document should contain; the answer fills the form (nothing is saved until they press Save).
 export default function AiAssistant({ type, getDraft, onApply, onClose }) {
   const [msgs, setMsgs] = useState([{ who: 'ai', text: 'Hi! Tell me what to quote and I will fill the form for you. You can then ask for changes, like "make GST 12%".' }])
-  const [text, setText] = useState(''), [busy, setBusy] = useState(false), [enabled, setEnabled] = useState(null)
+  const [text, setText] = useState(''), [busy, setBusy] = useState(false), [enabled, setEnabled] = useState(null), [min, setMin] = useState(false)
   const end = useRef(null)
   useEffect(() => { api.get('/ai/status').then((r) => setEnabled(r.enabled)).catch(() => setEnabled(false)) }, [])
   useEffect(() => { end.current?.scrollIntoView({ block: 'end' }) }, [msgs, busy])
@@ -27,9 +27,10 @@ export default function AiAssistant({ type, getDraft, onApply, onClose }) {
     } catch (e) { setMsgs((m) => [...m, { who: 'ai', text: e.message, bad: true }]) } finally { setBusy(false) }
   }
   return createPortal(
-    <div className="aichat" role="dialog" aria-label="AI assistant" onSubmit={(e) => e.stopPropagation()}>
-      <div className="aichat-head"><span className="aichat-ic"><Icon name="sparkle" size={16} /></span><div><b>AI assistant</b><div className="small">Describe it, I fill the form</div></div>
-        <button type="button" className="xbtn" aria-label="Close assistant" onClick={onClose}><Icon name="x" size={16} /></button></div>
+    <div className={'aichat' + (min ? ' min' : '')} role="dialog" aria-label="AI assistant" onSubmit={(e) => e.stopPropagation()}>
+      <div className="aichat-head" onClick={() => min && setMin(false)} style={min ? { cursor: 'pointer' } : undefined}><span className="aichat-ic"><Icon name="sparkle" size={16} /></span><div><b>AI assistant</b><div className="small">{min ? 'Click to reopen' : 'Describe it, I fill the form'}</div></div>
+        <button type="button" className="xbtn" aria-label={min ? 'Open assistant' : 'Minimise assistant'} title={min ? 'Open' : 'Minimise'} onClick={(e) => { e.stopPropagation(); setMin(!min) }}><Icon name={min ? 'up' : 'down'} size={16} /></button>
+        <button type="button" className="xbtn" aria-label="Close assistant" title="Close" onClick={(e) => { e.stopPropagation(); onClose() }}><Icon name="x" size={16} /></button></div>
       <div className="aichat-body">
         {enabled === false && <div className="alert err">The AI assistant is not set up on this server yet. Ask your administrator to add a free GEMINI_API_KEY.</div>}
         {msgs.map((m, i) => (
