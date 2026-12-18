@@ -1057,3 +1057,17 @@ test('AI assistant: calls Gemini with the key, a JSON schema and only the prompt
     assert.match(body.contents[0].parts[0].text, /10 chairs at 500/);
   } finally { globalThis.fetch = prev; delete process.env.GEMINI_API_KEY; }
 });
+
+test('AI assistant: falls back to another model when one is retired, and reports what Google said on other errors', async () => {
+  const { draftFromPrompt } = await import('../src/assistant.js');
+  process.env.GEMINI_API_KEY = 'test-key';
+  const prev = globalThis.fetch; const tried = [];
+  const ok = JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify({ reply: 'ok', party_name: '', items: [] }) }] } }] });
+  globalThis.fetch = async (url) => { tried.push(String(url).match(/models\/([^:]+):/)[1]); return tried.length < 2 ? new Response('{}', { status: 404 }) : new Response(ok, { status: 200, headers: { 'content-type': 'application/json' } }); };
+  try {
+    assert.equal((await draftFromPrompt('quote something', {}, {})).reply, 'ok');
+    assert.deepEqual(tried, ['gemini-2.5-flash', 'gemini-flash-latest']);
+    globalThis.fetch = async () => new Response(JSON.stringify({ error: { message: 'API key not valid. Please pass a valid API key.' } }), { status: 400 });
+    await assert.rejects(() => draftFromPrompt('quote something', {}, {}), (e) => e.status === 502 && /Google said 400: API key not valid/.test(e.message));
+  } finally { globalThis.fetch = prev; delete process.env.GEMINI_API_KEY; }
+});

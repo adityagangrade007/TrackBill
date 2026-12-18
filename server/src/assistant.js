@@ -28,17 +28,25 @@ Rules:
 
 async function callModel(prompt, draft, ctx) {
   if (assistant.override) return assistant.override(prompt, draft, ctx);
-  const model = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
-  const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
-    method: 'POST', headers: { 'x-goog-api-key': process.env.GEMINI_API_KEY, 'content-type': 'application/json' },
-    body: JSON.stringify({
-      systemInstruction: { parts: [{ text: SYSTEM(ctx) }] },
-      contents: [{ role: 'user', parts: [{ text: `CURRENT DRAFT:\n${JSON.stringify(draft)}\n\nUSER REQUEST:\n${prompt}` }] }],
-      generationConfig: { responseMimeType: 'application/json', responseSchema: SCHEMA, temperature: 0.2 },
-    }),
+  // If the chosen model has been retired (404), try Google's "latest" aliases before giving up.
+  const models = [...new Set([process.env.GEMINI_MODEL || 'gemini-2.5-flash', 'gemini-flash-latest', 'gemini-2.0-flash'])];
+  const body = JSON.stringify({
+    systemInstruction: { parts: [{ text: SYSTEM(ctx) }] },
+    contents: [{ role: 'user', parts: [{ text: `CURRENT DRAFT:\n${JSON.stringify(draft)}\n\nUSER REQUEST:\n${prompt}` }] }],
+    generationConfig: { responseMimeType: 'application/json', responseSchema: SCHEMA, temperature: 0.2 },
   });
+  let r;
+  for (const model of models) {
+    r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+      method: 'POST', headers: { 'x-goog-api-key': process.env.GEMINI_API_KEY, 'content-type': 'application/json' }, body });
+    if (r.status !== 404) break;
+  }
   if (r.status === 429) throw Object.assign(new Error('The AI service is busy right now (free limit reached). Please try again in a minute.'), { status: 429 });
-  if (!r.ok) { console.error('assistant error', r.status, (await r.text()).slice(0, 300)); throw Object.assign(new Error('The AI assistant is not available right now. Please fill the form manually.'), { status: 502 }); }
+  if (!r.ok) {
+    const raw = (await r.text()).slice(0, 600); console.error('assistant error', r.status, raw);
+    let why = ''; try { why = JSON.parse(raw).error?.message || ''; } catch { why = ''; }
+    throw Object.assign(new Error(`The AI assistant is not available right now (Google said ${r.status}${why ? ': ' + why.slice(0, 160) : ''}). You can fill the form manually.`), { status: 502 });
+  }
   const j = await r.json();
   const out = j.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('') || '';
   try { return JSON.parse(out); } catch { throw Object.assign(new Error('I could not understand that. Please rephrase, for example: "quotation for Rahul, 10 chairs at 500, 18% GST".'), { status: 422 }); }

@@ -57,7 +57,7 @@ export default function Dashboard() {
         </div>
       </div>
       <div className="card tbl">
-        <div className="row between" style={{ padding: '16px 20px 6px' }}><h3 style={{ margin: 0 }}>{t('Recent invoices &amp; bills')}</h3></div>
+        <div className="row between" style={{ padding: '16px 20px 6px' }}><h3 style={{ margin: 0 }}>{t('Recent invoices & bills')}</h3></div>
         {d.recent.length === 0 ? <div className="empty"><b>{t('No documents yet')}</b>{t('Create your first invoice to see it here.')}</div> : (
           <table><thead><tr><th>{t('Number')}</th><th>{t('Party')}</th><th>{t('Date')}</th><th className="right">{t('Amount')}</th><th>{t('Status')}</th></tr></thead>
             <tbody>{d.recent.map((r) => (

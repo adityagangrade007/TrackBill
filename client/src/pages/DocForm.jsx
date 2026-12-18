@@ -141,7 +141,7 @@ export default function DocForm() {
       <div className="grid g2">
         <div className="card">
           <label className="f">{tr('Notes')}</label><textarea rows="2" value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} />
-          <label className="f" style={{ marginTop: 10 }}>{tr('Terms &amp; conditions')}</label><textarea rows="3" value={f.terms} onChange={(e) => setF({ ...f, terms: e.target.value })} />
+          <label className="f" style={{ marginTop: 10 }}>{tr('Terms & conditions')}</label><textarea rows="3" value={f.terms} onChange={(e) => setF({ ...f, terms: e.target.value })} />
         </div>
         <div className="card totals" style={{ width: 'auto' }}>
           <div><span>{tr('Subtotal')}</span><span>{inr(t.subtotal)}</span></div>
