@@ -2,12 +2,14 @@ import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../auth";
 import { api } from "../api";
+import { LANGS, getLang, setLang, t, useLang } from "../i18n";
 import Icon from "../components/Icon";
 import PasswordInput from "../components/PasswordInput";
 import Logo from "../components/Logo";
 import GetApp from "../components/GetApp";
 
 function Shell({ title, sub, children, foot }) {
+  useLang();
   return (
     <div className="authwrap">
       <div className="authside">
@@ -15,23 +17,21 @@ function Shell({ title, sub, children, foot }) {
           <Logo /> TrackBill
         </Link>
         <div>
-          <h2>Bill faster. Track every rupee.</h2>
+          <h2>{t('Bill faster. Track every rupee.')}</h2>
           <ul>
             <li>
-              <Icon name="check" /> GST-ready invoices with CGST / SGST / IGST
+              <Icon name="check" /> {t('GST-ready invoices with CGST / SGST / IGST')}
             </li>
             <li>
-              <Icon name="check" /> Inventory that updates itself with every
-              bill
+              <Icon name="check" /> {t('Inventory that updates itself with every bill')}
             </li>
             <li>
-              <Icon name="check" /> Payments, dues and GST summaries in one
-              place
+              <Icon name="check" /> {t('Payments, dues and GST summaries in one place')}
             </li>
           </ul>
         </div>
         <span className="small" style={{ opacity: 0.7 }}>
-          Free to start. No card needed.
+          {t('Free to start. No card needed.')}
         </span>
       </div>
       <div className="authform">
@@ -39,8 +39,13 @@ function Shell({ title, sub, children, foot }) {
           <Link to="/" className="brand authlogo">
             <Logo /> TrackBill
           </Link>
-          <h1 style={{ fontSize: 28 }}>{title}</h1>
-          <p className="muted mb">{sub}</p>
+          <div className="row" style={{ justifyContent: "flex-end", gap: 6 }}>
+            {LANGS.map(([k, l]) => (
+              <button key={k} type="button" className={"btn sm " + (getLang() === k ? "primary" : "")} onClick={() => setLang(k)}>{l}</button>
+            ))}
+          </div>
+          <h1 style={{ fontSize: 28 }}>{t(title)}</h1>
+          <p className="muted mb">{t(sub)}</p>
           {children}
           <p className="muted center mt">{foot}</p>
           <GetApp center />
@@ -85,14 +90,14 @@ export function Login() {
       sub="Log in to your TrackBill account."
       foot={
         <>
-          New here? <Link to="/signup">Create a free account</Link>
+          {t('New here?')} <Link to="/signup">{t('Create a free account')}</Link>
         </>
       }
     >
       <form onSubmit={submit} className="grid">
         {(err || notice) && <div className="alert err">{err || notice}</div>}
         <div>
-          <label className="f">Email</label>
+          <label className="f">{t('Email')}</label>
           <input
             type="email"
             required
@@ -102,7 +107,7 @@ export function Login() {
           />
         </div>
         <div>
-          <label className="f">Password</label>
+          <label className="f">{t('Password')}</label>
           <PasswordInput
             required
             value={f.password}
@@ -110,10 +115,10 @@ export function Login() {
           />
         </div>
         <div style={{ textAlign: "right", marginTop: -6 }}>
-          <Link to="/forgot-password" className="small">Forgot password?</Link>
+          <Link to="/forgot-password" className="small">{t('Forgot password?')}</Link>
         </div>
         <button className="btn primary lg" disabled={busy}>
-          {busy ? "Logging in…" : "Log in"}
+          {busy ? t("Logging in…") : t("Log in")}
         </button>
       </form>
     </Shell>
@@ -127,14 +132,14 @@ export function ForgotPassword() {
     try { await api.post("/auth/forgot", { email }); setSent(true); } catch (x) { setErr(x.message); } finally { setBusy(false); }
   };
   return (
-    <Shell title="Forgot password?" sub="We will email you a link to choose a new one." foot={<Link to="/login">Back to log in</Link>}>
+    <Shell title="Forgot password?" sub="We will email you a link to choose a new one." foot={<Link to="/login">{t('Back to log in')}</Link>}>
       {sent ? (
         <div className="alert ok">If an account exists for <b>{email}</b>, a reset link is on its way. It works for 1 hour. Check your spam folder too.</div>
       ) : (
         <form onSubmit={submit} className="grid">
           {err && <div className="alert err">{err}</div>}
-          <div><label className="f">Email</label><input type="email" required autoFocus value={email} onChange={(e) => setEmail(e.target.value)} /></div>
-          <button className="btn primary lg" disabled={busy}>{busy ? "Sending…" : "Send reset link"}</button>
+          <div><label className="f">{t('Email')}</label><input type="email" required autoFocus value={email} onChange={(e) => setEmail(e.target.value)} /></div>
+          <button className="btn primary lg" disabled={busy}>{busy ? t("Sending…") : t("Send reset link")}</button>
         </form>
       )}
     </Shell>
@@ -149,14 +154,14 @@ export function ResetPassword() {
     try { await api.post("/auth/reset", { token, password: pw }); setDone(true); } catch (x) { setErr(x.message); } finally { setBusy(false); }
   };
   return (
-    <Shell title="Choose a new password" sub="Use at least 6 characters." foot={<Link to="/login">Back to log in</Link>}>
+    <Shell title="Choose a new password" sub="Use at least 6 characters." foot={<Link to="/login">{t('Back to log in')}</Link>}>
       {done ? (
-        <div className="grid"><div className="alert ok">Your password has been changed.</div><Link to="/login" className="btn primary lg" style={{ textAlign: "center" }}>Log in</Link></div>
+        <div className="grid"><div className="alert ok">{t('Your password has been changed.')}</div><Link to="/login" className="btn primary lg" style={{ textAlign: "center" }}>{t('Log in')}</Link></div>
       ) : (
         <form onSubmit={submit} className="grid">
           {err && <div className="alert err">{err}</div>}
-          <div><label className="f">New password</label><PasswordInput required minLength={6} autoFocus autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} /></div>
-          <button className="btn primary lg" disabled={busy || !token}>{busy ? "Saving…" : "Change password"}</button>
+          <div><label className="f">{t('New password')}</label><PasswordInput required minLength={6} autoFocus autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} /></div>
+          <button className="btn primary lg" disabled={busy || !token}>{busy ? t("Saving…") : t("Change password")}</button>
         </form>
       )}
     </Shell>
@@ -179,22 +184,22 @@ export function Signup() {
       sub="Set up your business in under a minute."
       foot={
         <>
-          Already have an account? <Link to="/login">Log in</Link>
+          {t('Already have an account?')} <Link to="/login">{t('Log in')}</Link>
         </>
       }
     >
       <form onSubmit={submit} className="grid">
         {err && <div className="alert err">{err}</div>}
         <div>
-          <label className="f">Your name</label>
+          <label className="f">{t('Your name')}</label>
           <input required autoFocus value={f.name} onChange={set("name")} />
         </div>
         <div>
-          <label className="f">Business name</label>
+          <label className="f">{t('Business name')}</label>
           <input required value={f.company} onChange={set("company")} />
         </div>
         <div>
-          <label className="f">Email</label>
+          <label className="f">{t('Email')}</label>
           <input
             type="email"
             required
@@ -203,7 +208,7 @@ export function Signup() {
           />
         </div>
         <div>
-          <label className="f">Password (min 6 characters)</label>
+          <label className="f">{t('Password (min 6 characters)')}</label>
           <PasswordInput
             autoComplete="new-password"
             required
@@ -213,7 +218,7 @@ export function Signup() {
           />
         </div>
         <button className="btn primary lg" disabled={busy}>
-          {busy ? "Creating…" : "Create free account"}
+          {busy ? t("Creating…") : t("Create free account")}
         </button>
       </form>
     </Shell>

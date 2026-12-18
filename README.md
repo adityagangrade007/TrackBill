@@ -43,3 +43,9 @@ npm test         # server: 39 unit/API tests (in-memory DB) · client: 14 tests 
 
 ## Configuration
 See `server/.env.example`. In production `JWT_SECRET` is mandatory (the server refuses to start without it).
+
+## Keeping the free hosting awake
+
+Render's free plan puts the app to sleep after about 15 minutes without visits, so the next visit can take around 30 seconds. A free monitor avoids that:
+create a free account at uptimerobot.com, add an HTTP(s) monitor for `https://YOUR-SITE/api/health` with a 5 minute interval. The health check also runs a database query, which keeps a free Supabase project from being paused for inactivity.
+Render's free allowance (750 hours a month) covers one always-on service. Supabase's free database holds 500 MB; invoices are small, so this lasts a long time.

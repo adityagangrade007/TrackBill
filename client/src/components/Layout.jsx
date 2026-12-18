@@ -14,6 +14,7 @@ import { applyTheme, clearTheme } from '../theme'
 import { watchTables } from '../stackTables'
 import { usePlan } from '../plan.js'
 import UpgradeModal from './UpgradeModal'
+import { t, useLang } from '../i18n'
 
 // Text is wrapped so the collapsed (icons-only) sidebar can hide it; the label stays available as a tooltip.
 const Item = ({ to, children, end, lock }) => {
@@ -39,13 +40,14 @@ export default function Layout() {
   }, [open])
   const role = me?.user.role
   const { has } = usePlan()
-  if (!me) return <div className="empty">Loading…</div>
-  const docLinks = (side) => Object.entries(DOCS).filter(([, d]) => d.side === side).map(([k, d]) => <Item key={k} to={`/app/d/${k}`} lock={d.side === 'purchase' && !has('purchases')}><Icon name={DOC_ICON[k]} /> {d.plural}</Item>)
+  useLang()
+  if (!me) return <div className="empty">{t('Loading…')}</div>
+  const docLinks = (side) => Object.entries(DOCS).filter(([, d]) => d.side === side).map(([k, d]) => <Item key={k} to={`/app/d/${k}`} lock={d.side === 'purchase' && !has('purchases')}><Icon name={DOC_ICON[k]} /> {t(d.plural)}</Item>)
   // Bottom tab bar for phones (the sidebar becomes the "More" drawer there).
-  const tabs = me.user.superadmin ? [{ to: '/app', end: true, icon: 'dashboard', label: 'Home' }]
-    : role === 'sales' ? [{ to: '/app/customers', icon: 'users', label: 'Customers' }, { to: '/app/d/invoice', icon: 'invoice', label: 'Invoices' }, { to: '/app/items', icon: 'package', label: 'Items' }]
-    : [{ to: '/app', end: true, icon: 'dashboard', label: 'Home' }, { to: '/app/d/invoice', icon: 'invoice', label: 'Sales' }, { to: '/app/items', icon: 'package', label: 'Items' },
-       ...(role === 'staff' ? [{ to: '/app/payments', icon: 'wallet', label: 'Payments' }] : [{ to: '/app/accounting', icon: 'book', label: 'Accounting' }])]
+  const tabs = me.user.superadmin ? [{ to: '/app', end: true, icon: 'dashboard', label: t('Home') }]
+    : role === 'sales' ? [{ to: '/app/customers', icon: 'users', label: t('Customers') }, { to: '/app/d/invoice', icon: 'invoice', label: t('Invoices') }, { to: '/app/items', icon: 'package', label: t('Items') }]
+    : [{ to: '/app', end: true, icon: 'dashboard', label: t('Home') }, { to: '/app/d/invoice', icon: 'invoice', label: t('Sales') }, { to: '/app/items', icon: 'package', label: t('Items') },
+       ...(role === 'staff' ? [{ to: '/app/payments', icon: 'wallet', label: t('Payments') }] : [{ to: '/app/accounting', icon: 'book', label: t('Accounting') }])]
   return (
     <div className={'shell' + (collapsed ? ' collapsed' : '')} onClick={() => open && setOpen(false)}>
       {open && <div className="sidebg noprint" aria-hidden="true" />}
@@ -57,64 +59,64 @@ export default function Layout() {
         </div>
         {me.user.superadmin ? (
           <>
-            <h6>Platform</h6>
-            <Item to="/app/admin" end><Icon name="shield" /> Platform admin</Item>
-            <Item to="/app/admin/plans"><Icon name="wallet" /> Plans</Item>
+            <h6>{t('Platform')}</h6>
+            <Item to="/app/admin" end><Icon name="shield" /> {t('Platform admin')}</Item>
+            <Item to="/app/admin/plans"><Icon name="wallet" /> {t('Plans')}</Item>
           </>
         ) : role === 'sales' ? null : (
-          <Item to="/app" end><Icon name="dashboard" /> Dashboard</Item>
+          <Item to="/app" end><Icon name="dashboard" /> {t('Dashboard')}</Item>
         )}
         {!me.user.superadmin && (
           <>
-        <h6>Sales</h6>
-        <Item to="/app/customers"><Icon name="users" /> Customers</Item>
+        <h6>{t('Sales')}</h6>
+        <Item to="/app/customers"><Icon name="users" /> {t('Customers')}</Item>
         {docLinks('sales')}
-        {can(role, 'manageRecurring') && <Item to="/app/recurring" lock={!has('recurring')}><Icon name="repeat" /> Recurring invoices</Item>}
+        {can(role, 'manageRecurring') && <Item to="/app/recurring" lock={!has('recurring')}><Icon name="repeat" /> {t('Recurring invoices')}</Item>}
         {role !== 'sales' && (
           <>
-        <h6>Purchases</h6>
-        <Item to="/app/vendors"><Icon name="warehouse" /> Vendors</Item>
+        <h6>{t('Purchases')}</h6>
+        <Item to="/app/vendors"><Icon name="warehouse" /> {t('Vendors')}</Item>
         {docLinks('purchase')}
           </>
         )}
-        <h6>{role === 'sales' ? 'Catalogue' : 'Stock & money'}</h6>
-        <Item to="/app/items"><Icon name="package" /> {role === 'sales' ? 'Items' : 'Items & inventory'}</Item>
-        {role !== 'staff' && role !== 'sales' && <Item to="/app/expenses"><Icon name="receipt" /> Expenses</Item>}
-        {role !== 'sales' && <Item to="/app/payments"><Icon name="wallet" /> Payments</Item>}
-        {role !== 'staff' && role !== 'sales' && <Item to="/app/reports"><Icon name="chart" /> Reports</Item>}
+        <h6>{t(role === 'sales' ? 'Catalogue' : 'Stock & money')}</h6>
+        <Item to="/app/items"><Icon name="package" /> {t(role === 'sales' ? 'Items' : 'Items & inventory')}</Item>
+        {role !== 'staff' && role !== 'sales' && <Item to="/app/expenses"><Icon name="receipt" /> {t('Expenses')}</Item>}
+        {role !== 'sales' && <Item to="/app/payments"><Icon name="wallet" /> {t('Payments')}</Item>}
+        {role !== 'staff' && role !== 'sales' && <Item to="/app/reports"><Icon name="chart" /> {t('Reports')}</Item>}
         {role !== 'staff' && role !== 'sales' && (
           <>
-        <h6>Accounting</h6>
-        <Item to="/app/accounting" lock={!has('accounting')}><Icon name="book" /> Books of accounts</Item>
+        <h6>{t('Accounting')}</h6>
+        <Item to="/app/accounting" lock={!has('accounting')}><Icon name="book" /> {t('Books of accounts')}</Item>
           </>
         )}
           </>
         )}
-        <h6>Account</h6>
-        {(role === 'owner' || role === 'admin') && !me.user.superadmin && <Item to="/app/activity" lock={!has('activity')}><Icon name="history" /> Activity log</Item>}
-        <Item to="/app/settings"><Icon name="settings" /> Settings</Item>
+        <h6>{t('Account')}</h6>
+        {(role === 'owner' || role === 'admin') && !me.user.superadmin && <Item to="/app/activity" lock={!has('activity')}><Icon name="history" /> {t('Activity log')}</Item>}
+        <Item to="/app/settings"><Icon name="settings" /> {t('Settings')}</Item>
       </aside>
       <div className="main">
         <header className="top noprint">
           <div className="row topl">
             <button className="btn sm burger" onClick={(e) => { e.stopPropagation(); setOpen(!open) }} aria-label="Menu"><Icon name="menu" /></button>
-            <strong className="coname">{me.company.name || 'Your business'}</strong>
-            {me.plan && !me.user.superadmin && <Link to="/app/settings?tab=plan" className={'planpill ' + me.plan.key} title="Your plan. Click to see plans">{me.plan.name}<span className="hide-sm"> plan</span></Link>}
+            <strong className="coname">{me.company.name || t('Your business')}</strong>
+            {me.plan && !me.user.superadmin && <Link to="/app/settings?tab=plan" className={'planpill ' + me.plan.key} title="Your plan. Click to see plans">{t(me.plan.name)}<span className="hide-sm"> {t('plan')}</span></Link>}
           </div>
           <div className="row">
             {!me.user.superadmin && role !== 'sales' && <Notifications userId={me.user.id} />}
             {!me.user.superadmin && <QuickCreate role={role} />}
-            <UserMenu name={me.user.name} roleLabel={me.user.superadmin ? 'Super admin' : role} onLogout={logout} />
+            <UserMenu name={me.user.name} roleLabel={me.user.superadmin ? t('Super admin') : role} onLogout={logout} />
           </div>
         </header>
         <div className="content">
           {/* Only this area changes between pages. key resets a crashed page when you navigate away from it. */}
-          <ErrorBoundary key={loc.key}><Suspense fallback={<div className="empty">Loading…</div>}><Outlet /></Suspense></ErrorBoundary>
+          <ErrorBoundary key={loc.key}><Suspense fallback={<div className="empty">{t('Loading…')}</div>}><Outlet /></Suspense></ErrorBoundary>
         </div>
         <UpgradeModal />
         <nav className="tabbar noprint" aria-label="Main" onClick={(e) => e.stopPropagation()}>
           {tabs.map((t) => <NavLink key={t.to} to={t.to} end={t.end}><Icon name={t.icon} size={22} /><span>{t.label}</span></NavLink>)}
-          <button type="button" className={open ? 'on' : ''} onClick={() => setOpen(!open)} aria-label="More menu"><Icon name="menu" size={22} /><span>More</span></button>
+          <button type="button" className={open ? 'on' : ''} onClick={() => setOpen(!open)} aria-label="More menu"><Icon name="menu" size={22} /><span>{t('More')}</span></button>
         </nav>
         {!me.company.gst_scheme && !me.user.superadmin && (role === 'owner' || role === 'admin') && <GstSetup />}
       </div>
