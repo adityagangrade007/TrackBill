@@ -33,6 +33,8 @@ services:
       # Optional: AI assistant for quotations (free Google Gemini key from aistudio.google.com).
       - key: GEMINI_API_KEY
         sync: false
+      - key: GROQ_API_KEY
+        sync: false
       # Optional: error reporting (free Sentry plan): paste the project's DSN.
       - key: SENTRY_DSN
         sync: false

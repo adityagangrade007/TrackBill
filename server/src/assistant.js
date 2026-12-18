@@ -1,9 +1,9 @@
 // AI assistant that turns a typed request ("quotation for Rahul, 10 chairs at 500, 18% GST") into a quotation DRAFT.
-// Uses Google's Gemini API (free tier: key from aistudio.google.com, no card). Nothing is saved here: the browser fills the form and the user reviews it.
+// Uses a free AI service: Google Gemini (key from aistudio.google.com) and/or Groq (key from console.groq.com), no card for either. If both keys are set, Gemini is tried first and Groq takes over when Gemini refuses. Nothing is saved here: the browser fills the form and the user reviews it.
 // Only the typed request and the draft being edited are sent to Google, never the customer list, invoices or other business data.
 import { GST_RATES, UNITS, num, text } from './importer.js';
 
-export const assistantEnabled = () => !!process.env.GEMINI_API_KEY || !!assistant.override;
+export const assistantEnabled = () => !!process.env.GEMINI_API_KEY || !!process.env.GROQ_API_KEY || !!assistant.override;
 export const assistant = { override: null }; // tests (and only tests) replace the model call
 
 const str = { type: 'STRING' }, numb = { type: 'NUMBER', nullable: true };
@@ -28,6 +28,35 @@ Rules:
 
 async function callModel(prompt, draft, ctx) {
   if (assistant.override) return assistant.override(prompt, draft, ctx);
+  const tries = [];
+  if (process.env.GEMINI_API_KEY) tries.push(callGemini);
+  if (process.env.GROQ_API_KEY) tries.push(callGroq);
+  let last;
+  for (const fn of tries) {
+    try { return await fn(prompt, draft, ctx); } catch (e) { last = e; if (e.status === 422) throw e; } // an unreadable answer is not fixed by another provider
+  }
+  throw last;
+}
+
+async function callGroq(prompt, draft, ctx) {
+  const model = process.env.GROQ_MODEL || 'llama-3.3-70b-versatile';
+  const r = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+    method: 'POST', headers: { authorization: `Bearer ${process.env.GROQ_API_KEY}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ model, temperature: 0.2, response_format: { type: 'json_object' }, messages: [
+      { role: 'system', content: `${SYSTEM(ctx)}\nAnswer with ONLY a JSON object of this shape: {"reply": string, "party_name": string, "notes": string, "items": [{"name": string, "unit": string, "hsn": string, "qty": number, "rate": number or null, "discount_pct": number or null, "gst_rate": number or null}]}` },
+      { role: 'user', content: `CURRENT DRAFT:\n${JSON.stringify(draft)}\n\nUSER REQUEST:\n${prompt}` }] }),
+  });
+  if (r.status === 429) throw Object.assign(new Error('The AI service is busy right now (free limit reached). Please try again in a minute.'), { status: 429 });
+  if (!r.ok) {
+    const raw = (await r.text()).slice(0, 600); console.error('assistant (groq) error', r.status, raw);
+    let why = ''; try { why = JSON.parse(raw).error?.message || ''; } catch { why = ''; }
+    throw Object.assign(new Error(`The AI assistant is not available right now (Groq said ${r.status}${why ? ': ' + why.slice(0, 160) : ''}). You can fill the form manually.`), { status: 502 });
+  }
+  const out = (await r.json()).choices?.[0]?.message?.content || '';
+  try { return JSON.parse(out); } catch { throw Object.assign(new Error('I could not understand that. Please rephrase, for example: "quotation for Rahul, 10 chairs at 500, 18% GST".'), { status: 422 }); }
+}
+
+async function callGemini(prompt, draft, ctx) {
   // If the chosen model has been retired (404), try Google's "latest" aliases before giving up.
   const models = [...new Set([process.env.GEMINI_MODEL || 'gemini-2.5-flash', 'gemini-flash-latest', 'gemini-2.0-flash'])];
   const body = JSON.stringify({

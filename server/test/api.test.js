@@ -1071,3 +1071,23 @@ test('AI assistant: falls back to another model when one is retired, and reports
     await assert.rejects(() => draftFromPrompt('quote something', {}, {}), (e) => e.status === 502 && /Google said 400: API key not valid/.test(e.message));
   } finally { globalThis.fetch = prev; delete process.env.GEMINI_API_KEY; }
 });
+
+test('AI assistant: uses Groq when Gemini refuses (or is not set up)', async () => {
+  const { draftFromPrompt } = await import('../src/assistant.js');
+  process.env.GEMINI_API_KEY = 'g'; process.env.GROQ_API_KEY = 'q';
+  const prev = globalThis.fetch; const hosts = [];
+  const answer = { reply: 'from groq', party_name: 'Rahul', items: [{ name: 'Chair', qty: 10, rate: 500, gst_rate: 18 }] };
+  globalThis.fetch = async (url, opts) => {
+    const u = new URL(String(url)); hosts.push(u.host);
+    if (u.host === 'generativelanguage.googleapis.com') return new Response(JSON.stringify({ error: { message: 'free tier not available' } }), { status: 403 });
+    assert.equal(opts.headers.authorization, 'Bearer q'); assert.equal(JSON.parse(opts.body).response_format.type, 'json_object');
+    return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(answer) } }] }), { status: 200, headers: { 'content-type': 'application/json' } });
+  };
+  try {
+    const d = await draftFromPrompt('10 chairs at 500', {}, {});
+    assert.equal(d.reply, 'from groq'); assert.equal(d.items[0].rate, 500);
+    assert.deepEqual(hosts, ['generativelanguage.googleapis.com', 'api.groq.com']);
+    delete process.env.GEMINI_API_KEY; hosts.length = 0;
+    assert.equal((await draftFromPrompt('10 chairs at 500', {}, {})).party_name, 'Rahul'); assert.deepEqual(hosts, ['api.groq.com']);
+  } finally { globalThis.fetch = prev; delete process.env.GEMINI_API_KEY; delete process.env.GROQ_API_KEY; }
+});
