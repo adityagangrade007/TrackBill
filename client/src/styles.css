@@ -377,3 +377,6 @@ table.plans td.center,table.plans th.center{text-align:center}.plans .cur{backgr
 .aichat.min{height:auto;width:300px}.aichat.min .aichat-body,.aichat.min .aichat-in{display:none}
 .aichat-head .xbtn{flex:none}
 @media(max-width:960px){.aichat.min{left:auto;right:12px;bottom:76px;width:240px;border-radius:14px}}
+
+.aimic{padding:0 11px}.aimic.on{background:var(--bad);border-color:var(--bad);color:#fff;animation:aipulse 1.2s infinite}
+@keyframes aipulse{0%{box-shadow:0 0 0 0 rgba(220,38,38,.5)}100%{box-shadow:0 0 0 10px rgba(220,38,38,0)}}
